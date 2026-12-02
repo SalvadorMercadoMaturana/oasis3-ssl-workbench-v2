@@ -54,32 +54,52 @@ FOLDS = range(5)
 SETS = ("stats", "aseg", "hippo_vol", "imagenet", "random_s1", "random_s2")
 QUANTILES = (0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95)
 BINS = np.linspace(0, 1, 11)
-ASEG = {"hippocampus_L": [17], "hippocampus_R": [53], "amygdala_L": [18], "amygdala_R": [54],
-        "inf_lat_vent_L": [5], "inf_lat_vent_R": [44], "lat_vent_L": [4], "lat_vent_R": [43],
-        "entorhinal_L": [1006], "entorhinal_R": [2006],
-        "parahippocampal_L": [1016], "parahippocampal_R": [2016], "white_matter": [2, 41]}
+ASEG = {
+    "hippocampus_L": [17],
+    "hippocampus_R": [53],
+    "amygdala_L": [18],
+    "amygdala_R": [54],
+    "inf_lat_vent_L": [5],
+    "inf_lat_vent_R": [44],
+    "lat_vent_L": [4],
+    "lat_vent_R": [43],
+    "entorhinal_L": [1006],
+    "entorhinal_R": [2006],
+    "parahippocampal_L": [1016],
+    "parahippocampal_R": [2016],
+    "white_matter": [2, 41],
+}
 ASEG_NAMES = (*ASEG, "cortex", "brain")
 # sin SSL runs of report_outer5.REFERENCE["init_cnx"] (only read by --check-init)
 INIT_RUNS = {0: CAMPAIGN / "deploy/runs/dep50_init"} | {
-    k: CAMPAIGN / f"outer5/runs/outer_f{k}_init" for k in FOLDS if k}
+    k: CAMPAIGN / f"outer5/runs/outer_f{k}_init" for k in FOLDS if k
+}
 INIT_NAME = "vicreg_init__bbconvnext_tiny__roi32_s1"
 
 
 def manifest(k: int) -> Path:
     """Fold 0 is split_deploy, folds 1-4 come from scripts/2_splits/make_split_outer.py."""
-    return (CAMPAIGN / "split_deploy/manifest.csv" if k == 0
-            else CAMPAIGN / f"split_outer5/fold{k}/manifest.csv")
+    return (
+        CAMPAIGN / "split_deploy/manifest.csv"
+        if k == 0
+        else CAMPAIGN / f"split_outer5/fold{k}/manifest.csv"
+    )
 
 
 # ---------------------------------------------------------------- per-session features
 def cube_batches(cubes: np.ndarray, size: int = 64):
     import torch
 
-    from t5_ssl.data.roi3d import ROIEval3D
+    from t5_ssl.data.views3d import ROIEval3D
+
     clean = ROIEval3D(32)
     for start in range(0, len(cubes), size):
-        yield torch.stack([clean(torch.from_numpy(np.asarray(cubes[i], dtype=np.float32)))
-                           for i in range(start, min(start + size, len(cubes)))])
+        yield torch.stack(
+            [
+                clean(torch.from_numpy(np.asarray(cubes[i], dtype=np.float32)))
+                for i in range(start, min(start + size, len(cubes)))
+            ]
+        )
 
 
 def cube_statistics(cubes: np.ndarray) -> np.ndarray:
@@ -106,7 +126,8 @@ def stats_names() -> list[str]:
 def frozen_embeddings(cubes: np.ndarray, pretrained: bool, seed: int) -> np.ndarray:
     import torch
 
-    from t5_ssl.models.backbones.resnet3d import ConvNeXt3DBackbone
+    from t5_ssl.models.backbones.convnext3d import ConvNeXt3DBackbone
+
     torch.manual_seed(seed)
     encoder = ConvNeXt3DBackbone("convnext_tiny_3d", in_channels=2, pretrained=pretrained)
     encoder = encoder.float().eval()
@@ -116,6 +137,7 @@ def frozen_embeddings(cubes: np.ndarray, pretrained: bool, seed: int) -> np.ndar
 
 def aseg_volumes(idx: list[str]) -> np.ndarray:
     import lmdb
+
     out = np.full((len(idx), len(ASEG_NAMES)), np.nan, np.float32)
     env = lmdb.open(str(LMDB), readonly=True, lock=False, readahead=False)
     with env.begin() as txn:
@@ -141,8 +163,13 @@ def compute_features(path: Path) -> None:
     print(f"[baselines] encoders done {time.time() - t0:.0f}s", flush=True)
     feats["aseg"] = aseg_volumes(idx)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, idx=np.array(idx), stats_names=np.array(stats_names()),
-             aseg_names=np.array(ASEG_NAMES), **feats)
+    np.savez(
+        path,
+        idx=np.array(idx),
+        stats_names=np.array(stats_names()),
+        aseg_names=np.array(ASEG_NAMES),
+        **feats,
+    )
     print(f"[baselines] features {time.time() - t0:.0f}s -> {path}", flush=True)
 
 
@@ -153,14 +180,22 @@ def fold_subjects(k: int) -> dict:
     with manifest(k).open(encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     primary = {r["subject"]: r["idx"] for r in rows if r["primary"] == "1"}
-    lab = sorted({r["subject"] for r in rows if r["subject"] in labels and (
-        r["split"] == "val" or (r["split"] == "train" and r["labeled"] == "1"))})
+    lab = sorted(
+        {
+            r["subject"]
+            for r in rows
+            if r["subject"] in labels
+            and (r["split"] == "val" or (r["split"] == "train" and r["labeled"] == "1"))
+        }
+    )
     pool = [r["subject"] for r in pp.pool_records(manifest(k))]
     test = sorted({r["subject"] for r in rows if r["split"] == "test" and r["subject"] in labels})
     return {"lab": lab, "pool": pool, "test": test, "primary": primary, "labels": labels}
 
 
-def matrix(x: np.ndarray, row_of: dict[str, int], subjects: list[str], primary: dict) -> np.ndarray:
+def matrix(
+    x: np.ndarray, row_of: dict[str, int], subjects: list[str], primary: dict
+) -> np.ndarray:
     return np.stack([x[row_of[primary[s]]] for s in subjects]).astype(np.float64)
 
 
@@ -171,8 +206,9 @@ def check_init(feats: np.lib.npyio.NpzFile) -> None:
         saved = np.load(INIT_RUNS[k] / INIT_NAME / "embeddings.npz")
         subjects = fold_subjects(k)
         for part in ("cv", "test"):
-            mine = matrix(feats["imagenet"], row_of, list(saved[f"{part}_subjects"]),
-                          subjects["primary"])
+            mine = matrix(
+                feats["imagenet"], row_of, list(saved[f"{part}_subjects"]), subjects["primary"]
+            )
             rel = np.abs(mine - saved[f"{part}_x"]).max() / np.abs(saved[f"{part}_x"]).max()
             print(f"[baselines] check fold {k} {part}: max relative difference {rel:.1e}")
             if rel > 1e-4:
@@ -182,20 +218,29 @@ def check_init(feats: np.lib.npyio.NpzFile) -> None:
 def evaluate_sets(feats: np.lib.npyio.NpzFile, sets: list[str], out: Path) -> None:
     row_of = {k: i for i, k in enumerate(feats["idx"])}
     names = list(feats["aseg_names"])
-    arrays = {name: feats[name] for name in ("stats", "aseg", "imagenet", "random_s1", "random_s2")}
-    arrays["hippo_vol"] = feats["aseg"][:, [names.index("hippocampus_L"), names.index("hippocampus_R")]]
+    arrays = {
+        name: feats[name] for name in ("stats", "aseg", "imagenet", "random_s1", "random_s2")
+    }
+    arrays["hippo_vol"] = feats["aseg"][
+        :, [names.index("hippocampus_L"), names.index("hippocampus_R")]
+    ]
     results = json.loads(out.read_text(encoding="utf-8")) if out.is_file() else {}
     t0 = time.time()
     for k in FOLDS:
         sub = fold_subjects(k)
         ages = pp.session_ages(manifest(k))
-        y = {part: np.array([sub["labels"][s] for s in sub[part]]) for part in ("lab", "pool", "test")}
+        y = {
+            part: np.array([sub["labels"][s] for s in sub[part]])
+            for part in ("lab", "pool", "test")
+        }
         for name in sets:
             key = f"{name}|{k}"
             if key in results:
                 continue
-            x = {part: matrix(arrays[name], row_of, sub[part], sub["primary"])
-                 for part in ("lab", "pool", "test")}
+            x = {
+                part: matrix(arrays[name], row_of, sub[part], sub["primary"])
+                for part in ("lab", "pool", "test")
+            }
             missing = {part: int(np.isnan(m).any(1).sum()) for part, m in x.items()}
             fill = np.nanmean(x["lab"], axis=0)
             for m in x.values():
@@ -206,17 +251,23 @@ def evaluate_sets(feats: np.lib.npyio.NpzFile, sets: list[str], out: Path) -> No
             results[key] = doc
             out.write_text(json.dumps(results), encoding="utf-8")
             r, t = doc["cv_rep"], doc["test"]
-            print(f"[baselines] fold {k} {name:9s} CV AUROC {r['auc']:.3f} test AUROC {t['auc']:.3f} "
-                  f"auc_age {t['auc_age']:.3f} mean3 {t['mean3']:.3f} missing {missing} "
-                  f"{time.time() - t0:.0f}s", flush=True)
+            print(
+                f"[baselines] fold {k} {name:9s} CV AUROC {r['auc']:.3f} test AUROC {t['auc']:.3f} "
+                f"auc_age {t['auc_age']:.3f} mean3 {t['mean3']:.3f} missing {missing} "
+                f"{time.time() - t0:.0f}s",
+                flush=True,
+            )
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--sets", nargs="+", default=list(SETS), choices=SETS)
     ap.add_argument("--out", type=Path, default=CAMPAIGN / "outer5/baselines")
-    ap.add_argument("--check-init", action="store_true",
-                    help="compare the ImageNet features with the saved sin SSL embeddings")
+    ap.add_argument(
+        "--check-init",
+        action="store_true",
+        help="compare the ImageNet features with the saved sin SSL embeddings",
+    )
     args = ap.parse_args(argv)
     features = args.out / "features.npz"
     if not features.is_file():

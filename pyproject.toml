@@ -68,6 +68,11 @@ packages = ["src/t5_ssl"]
 line-length = 99
 target-version = "py311"
 src = ["src", "tests"]
+# Frozen or course-provided code: kept runnable, not reformatted (campaign_*/ and data/ are gitignored).
+extend-exclude = ["scripts/legacy", "backup_pre_*", "tools/dataset_oasis3", "*.ipynb"]
+
+[tool.ruff.format]
+docstring-code-format = false
 
 [tool.ruff.lint]
 select = [

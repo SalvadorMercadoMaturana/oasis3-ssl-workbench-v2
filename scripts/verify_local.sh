@@ -9,7 +9,7 @@ python -m pytest
 python -m t5_ssl.cli data-info --source auto
 python tools/dataset_oasis3/scripts/quick_start.py --check
 python - <<'PY'
-from t5_ssl.data.oasis3_lmdb_datamodule import OASIS3LMDBDataModule
+from t5_ssl.data.slices_lmdb import OASIS3LMDBDataModule
 
 dm = OASIS3LMDBDataModule(batch_size=1, num_workers=0)
 dm.setup()

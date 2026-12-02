@@ -8,7 +8,7 @@ from pathlib import Path
 import hydra
 import torch
 
-from t5_ssl.data.oasis3_datamodule import load_volume
+from t5_ssl.data.slices_nifti import load_volume
 from t5_ssl.train import train
 
 

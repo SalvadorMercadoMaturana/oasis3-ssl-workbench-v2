@@ -47,7 +47,7 @@ def compose(model: str, variant: str = "campaign"):
 def main() -> None:
     from omegaconf import OmegaConf
 
-    from t5_ssl.data.roi3d import ROIEval3D, ROIView3DTransform
+    from t5_ssl.data.views3d import ROIEval3D, ROIView3DTransform
     from t5_ssl.train import build_backbone
     run_dir = Path(sys.argv[1])
     base = compose("byol")

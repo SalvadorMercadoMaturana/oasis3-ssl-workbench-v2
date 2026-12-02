@@ -27,7 +27,7 @@ def test_loss_ignores_visible_patch_error():
     pred = torch.zeros(1, 4, 3)
     mask = torch.tensor([[True, False, True, False]])
     pred[:, 1] = 10.0  # visible patch, large error
-    pred[:, 2] = 1.0   # masked patch, moderate error
+    pred[:, 2] = 1.0  # masked patch, moderate error
     loss, _ = loss_fn(pred, target, mask)
     expected = (1.0**2) / 2  # mean over the 2 masked patches: (0 + 1)/2
     assert torch.isclose(loss, torch.tensor(expected), atol=1e-6)

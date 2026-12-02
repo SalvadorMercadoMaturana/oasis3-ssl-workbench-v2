@@ -88,7 +88,7 @@ def knob3d(name: str) -> tuple[Any, float, float]:
 
 
 def photometric3d(size: int, photometric: dict[str, Any], torchio: list[dict] | None) -> Any:
-    from t5_ssl.data.roi3d import ROIView3DTransform
+    from t5_ssl.data.views3d import ROIView3DTransform
     return ROIView3DTransform(size=size, blur_p=photometric["blur_p"],
                               noise_std=photometric["noise_std"],
                               intensity_scale=tuple(photometric["intensity_scale"]),
@@ -96,7 +96,7 @@ def photometric3d(size: int, photometric: dict[str, Any], torchio: list[dict] | 
 
 
 def calibrate(size: int) -> None:
-    from t5_ssl.data.roi3d import ROIEval3D
+    from t5_ssl.data.views3d import ROIEval3D
     cache = np.load(ROOT / f"data/roi3d/hippo_s{size}.npy", mmap_mode="r")
     picks = random.Random(0).sample(range(len(cache)), 16)
     cubes = [torch.from_numpy(cache[i].astype(np.float32)) for i in sorted(picks)]
@@ -173,8 +173,8 @@ def run_one(run: str, seed: int) -> None:
 
     from hydra import compose, initialize_config_dir
 
-    from t5_ssl.data.augmentations import EvalTransform
-    from t5_ssl.data.roi3d import ROIEval3D
+    from t5_ssl.data.views2d import EvalTransform
+    from t5_ssl.data.views3d import ROIEval3D
     from t5_ssl.train import build_backbone, build_datamodule, train
     warnings.filterwarnings("ignore", category=FutureWarning, module="sklearn")
     overrides, size = overrides_for(run, seed)
@@ -445,7 +445,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "preprocess":
         from t5_ssl.data.paths import DEFAULT_CSV, DEFAULT_LMDB
-        from t5_ssl.data.roi3d import build_cache
+        from t5_ssl.data.cubes import build_cache
         for size in args.sizes:
             meta = build_cache(ROOT / f"data/roi3d/hippo_s{size}.npy", csv_path=DEFAULT_CSV,
                                lmdb_path=DEFAULT_LMDB, manifest_path=str(ROOT / MANIFEST), size=size)

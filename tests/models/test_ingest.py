@@ -77,8 +77,9 @@ def test_normalizations():
     assert torch.allclose(z(x)[:, 0], torch.zeros(2), atol=1e-5)
     imagenet = IngestBackbone(encoder, 1, norm="imagenet")
     grey_mean, grey_std = sum((0.485, 0.456, 0.406)) / 3, sum((0.229, 0.224, 0.225)) / 3
-    assert torch.allclose(imagenet(x)[:, 0], (x.mean(dim=(1, 2, 3, 4)) - grey_mean) / grey_std,
-                          atol=1e-5)
+    assert torch.allclose(
+        imagenet(x)[:, 0], (x.mean(dim=(1, 2, 3, 4)) - grey_mean) / grey_std, atol=1e-5
+    )
 
 
 def test_slices_feed_neighbours_as_rgb_and_average_over_the_sequence():
@@ -91,13 +92,14 @@ def test_slices_feed_neighbours_as_rgb_and_average_over_the_sequence():
     rgb_means = torch.tensor([[0, 0, 1], [0, 1, 2], [1, 2, 3], [2, 3, 3]], dtype=torch.float32)
     assert torch.allclose(out[0, :3], rgb_means.mean(0))
     assert out.shape == (1, 8)
-    grey = IngestBackbone(encoder, 2, two_d=True, groups=1, axes=(0,), context=1, stride=2,
-                          slice_reduce="meanmax")
+    grey = IngestBackbone(
+        encoder, 2, two_d=True, groups=1, axes=(0,), context=1, stride=2, slice_reduce="meanmax"
+    )
     out = grey(volume.clone())
     assert encoder.seen[-1] == (4, 3, 2, 2)  # every second slice
     assert out.shape == (1, 16)
-    assert torch.allclose(out[0, :3], torch.full((3,), 1.0))      # mean of slices 0 and 2
-    assert torch.allclose(out[0, 4:7], torch.full((3,), 2.0))     # max
+    assert torch.allclose(out[0, :3], torch.full((3,), 1.0))  # mean of slices 0 and 2
+    assert torch.allclose(out[0, 4:7], torch.full((3,), 2.0))  # max
 
 
 def test_tri_planar_bag_and_in_plane_scale():
@@ -109,8 +111,9 @@ def test_tri_planar_bag_and_in_plane_scale():
 
 def test_checkpointed_chunks_give_the_same_embedding_and_gradients():
     torch.manual_seed(0)
-    conv = nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.GELU(), nn.AdaptiveAvgPool2d(1),
-                         nn.Flatten())
+    conv = nn.Sequential(
+        nn.Conv2d(3, 4, 3, padding=1), nn.GELU(), nn.AdaptiveAvgPool2d(1), nn.Flatten()
+    )
     conv.out_dim = 4
     x = torch.rand(2, 2, 6, 6, 6)
     grads = []
@@ -133,29 +136,104 @@ def test_medicalnet_keeps_resolution_with_dilated_layers():
     for depth, width in ((18, 512), (10, 512), (50, 2048)):
         net = MedicalNetBackbone(depth=depth, in_channels=1)
         assert net.out_dim == width
-        features = net.layer4(net.layer3(net.layer2(net.layer1(net.maxpool(
-            net.relu(net.bn1(net.conv1(torch.rand(1, 1, 32, 32, 32)))))))))
+        features = net.layer4(
+            net.layer3(
+                net.layer2(
+                    net.layer1(
+                        net.maxpool(net.relu(net.bn1(net.conv1(torch.rand(1, 1, 32, 32, 32)))))
+                    )
+                )
+            )
+        )
         assert features.shape[-3:] == (4, 4, 4)
 
 
-@pytest.mark.parametrize(("name", "out_dim"), [
-    ("cnx3d_x2", 768), ("cnx3d_hemi_inorm", 1536), ("cnx3d_hemimean", 768),
-    ("cnx2d_cor_x1", 1536), ("cnx2d_tri_x1_s2_mm", 3072), ("rn18_2d_ax_x1_c1", 1024),
-])
+@pytest.mark.parametrize(
+    ("name", "out_dim"),
+    [
+        ("cnx3d_x2", 768),
+        ("cnx3d_hemi_inorm", 1536),
+        ("cnx3d_hemimean", 768),
+        ("cnx2d_cor_x1", 1536),
+        ("cnx2d_tri_x1_s2_mm", 3072),
+        ("rn18_2d_ax_x1_c1", 1024),
+    ],
+)
 def test_recipes_build_the_wrapped_backbones(name, out_dim, monkeypatch):
     from torchvision import models
 
     from t5_ssl.train import build_backbone
+
     real = {n: getattr(models, n) for n in ("convnext_tiny", "resnet18")}
     for n, fn in real.items():  # no ImageNet download in tests
         monkeypatch.setattr(models, n, lambda weights=None, _fn=fn: _fn(weights=None))
     GlobalHydra.instance().clear()
     with hydra.initialize_config_dir(config_dir=_CONFIG_PATH, version_base=None):
-        cfg = hydra.compose("train", overrides=recipes.overrides(
-            "vicreg", "campaign_augval", backbone=name, accelerator="cpu"))
+        cfg = hydra.compose(
+            "train",
+            overrides=recipes.overrides(
+                "vicreg", "campaign_augval", backbone=name, accelerator="cpu"
+            ),
+        )
     GlobalHydra.instance().clear()
     backbone = build_backbone(cfg)
     assert isinstance(backbone, IngestBackbone)
     assert backbone.out_dim == out_dim
     with torch.no_grad():
         assert backbone.eval()(torch.rand(2, 2, 32, 32, 32)).shape == (2, out_dim)
+
+
+def test_mean_norm_with_gain():
+    encoder = Pool3D(1)
+    x = torch.rand(2, 2, 8, 8, 8) + 0.5
+    out = IngestBackbone(encoder, 2, norm="mean", groups=1, gain=3.6)(x)
+    # each hemisphere pass sees its own mean scaled to 3.6
+    assert torch.allclose(out[:, [0, 2]], torch.full((2, 2), 3.6), atol=1e-4)
+
+
+@pytest.mark.parametrize(("blocks", "width"), [(6, 64), (5, 256)])
+def test_sfcn_embedding_width(blocks, width):
+    from t5_ssl.models.backbones.brain_mri import SFCNBackbone
+
+    net = SFCNBackbone(in_channels=1, blocks=blocks).eval()
+    with torch.no_grad():
+        assert net(torch.rand(2, 1, 32, 32, 32)).shape == (2, width)
+        assert net(torch.rand(1, 1, 64, 64, 64)).shape == (1, width)
+
+
+def test_brain_mri_checkpoints_load_key_for_key(tmp_path, monkeypatch):
+    """A checkpoint in each release's layout (DataParallel prefixes, heads) loads strictly."""
+    from t5_ssl.models.backbones import brain_mri
+
+    sfcn = {f"module.{k}": v for k, v in brain_mri.SFCNBackbone().state_dict().items()}
+    sfcn["module.classifier.conv_6.weight"] = torch.zeros(40, 64, 1, 1, 1)
+    simclr = {
+        f"module.encoder.{k}": v for k, v in brain_mri.SimCLRBrainBackbone().state_dict().items()
+    }
+    simclr["module.projector.0.weight"] = torch.zeros(512, 512)
+    torch.save(sfcn, tmp_path / "sfcn.p")
+    torch.save({"epoch": 1, "model_state_dict": simclr}, tmp_path / "simclr.tar")
+    files = {
+        brain_mri.SFCN_URL: tmp_path / "sfcn.p",
+        brain_mri.SIMCLR_URL: tmp_path / "simclr.tar",
+    }
+    monkeypatch.setattr(brain_mri, "download", files.__getitem__)
+    net = brain_mri.SFCNBackbone(in_channels=2, pretrained=True)
+    assert net.feature_extractor.conv_0[0].weight.shape[1] == 2
+    assert brain_mri.SimCLRBrainBackbone(pretrained=True).out_dim == 512
+
+
+def test_simclr_checkpointing_gives_the_same_gradients():
+    from t5_ssl.models.backbones.brain_mri import SimCLRBrainBackbone
+
+    torch.manual_seed(0)
+    plain = SimCLRBrainBackbone()
+    ck = SimCLRBrainBackbone(checkpoint=2)  # one chunk = the whole batch: same BN statistics
+    ck.load_state_dict(plain.state_dict())
+    x = torch.rand(2, 1, 16, 16, 16)
+    for net in (plain, ck):
+        net.train()
+        net(x).square().sum().backward()
+    chunked = SimCLRBrainBackbone(checkpoint=1).train()
+    assert chunked(x).shape == (2, 512)
+    assert torch.allclose(plain.conv1.weight.grad, ck.conv1.weight.grad, rtol=1e-4, atol=1e-6)

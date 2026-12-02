@@ -47,7 +47,7 @@ class BorderRotation:
         return self._view(cube), self._view(cube)
 
     def _view(self, cube: torch.Tensor) -> torch.Tensor:
-        from t5_ssl.data.roi3d import _rotation_matrix
+        from t5_ssl.data.views3d import _rotation_matrix
         view = F.interpolate(cube[None], size=(32,) * 3, mode="trilinear", align_corners=False)[0]
         theta = torch.zeros(1, 3, 4)
         theta[0, :, :3] = _rotation_matrix(10.0)
@@ -57,7 +57,7 @@ class BorderRotation:
 
 
 def components(bias: list[dict]) -> dict:
-    from t5_ssl.data.roi3d import ROIView3DTransform
+    from t5_ssl.data.views3d import ROIView3DTransform
     plain = {"degrees": 0.0, "lr_swap_p": 0.0, "torchio_transforms": None}
     return {
         "traslación (sub-cubo de 32, sin reescalar)": ROIView3DTransform(
@@ -95,7 +95,7 @@ def measure(encoder: torch.nn.Module, clean_inputs: list, draws: dict) -> dict:
 def main() -> None:
     from omegaconf import OmegaConf
 
-    from t5_ssl.data.roi3d import ROIEval3D
+    from t5_ssl.data.views3d import ROIEval3D
     from t5_ssl.train import build_backbone, train
     cfg = enc.compose("byol_3d", 2, ["loss.ema_base=0.996"])
     cubes, _ = enc.held_out_cubes(cfg)

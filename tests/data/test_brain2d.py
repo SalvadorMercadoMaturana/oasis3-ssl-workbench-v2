@@ -34,9 +34,12 @@ def brain(shape=(30, 36, 32), box=((4, 26), (5, 31), (3, 29)), seed=0) -> np.nda
 def canvas(raw: np.ndarray, extra=(3, 2, 4)) -> torch.Tensor:
     pre = preprocess_volume(raw)
     box = pre["box"]
-    out = np.full(tuple(s + e for s, e in zip(box.shape, extra, strict=True)),
-                  pre["background"], dtype=np.float32)
-    out[:box.shape[0], :box.shape[1], :box.shape[2]] = box
+    out = np.full(
+        tuple(s + e for s, e in zip(box.shape, extra, strict=True)),
+        pre["background"],
+        dtype=np.float32,
+    )
+    out[: box.shape[0], : box.shape[1], : box.shape[2]] = box
     return torch.from_numpy(out.astype(np.float16).astype(np.float32))
 
 
@@ -89,11 +92,11 @@ def test_planes_are_display_oriented() -> None:
     vol = torch.zeros(10, 12, 14)
     vol[2, 11, 13] = 1.0  # left, most anterior, most superior voxel
     shape = [10, 12, 14]
-    axial = plane(vol, shape, 2, 13)       # rows anterior -> posterior, cols left -> right
+    axial = plane(vol, shape, 2, 13)  # rows anterior -> posterior, cols left -> right
     assert axial.shape == (12, 10) and axial[0, 2] == 1
-    coronal = plane(vol, shape, 1, 11)     # rows superior -> inferior, cols left -> right
+    coronal = plane(vol, shape, 1, 11)  # rows superior -> inferior, cols left -> right
     assert coronal.shape == (14, 10) and coronal[0, 2] == 1
-    sagittal = plane(vol, shape, 0, 2)     # rows superior -> inferior, cols posterior -> anterior
+    sagittal = plane(vol, shape, 0, 2)  # rows superior -> inferior, cols posterior -> anterior
     assert sagittal.shape == (14, 12) and sagittal[0, 11] == 1
 
 
@@ -104,8 +107,9 @@ def test_eval_is_the_bilinear_resize_of_the_centre_of_mass_planes() -> None:
     geo = geometry(vol)
     for p, axis in enumerate(PLANE_AXES):
         img = plane(vol, geo["shape"], axis, round(geo["com"][axis]))
-        ref = F.interpolate(img[None, None], size=(64, 64), mode="bilinear",
-                            align_corners=False)[0, 0]
+        ref = F.interpolate(img[None, None], size=(64, 64), mode="bilinear", align_corners=False)[
+            0, 0
+        ]
         # interior: at the outer half voxel the resize replicates the box edge, the planes
         # blend it with the background beyond the box
         torch.testing.assert_close(out[p][3:-3, 3:-3], ref[3:-3, 3:-3], atol=1e-4, rtol=1e-4)
@@ -122,8 +126,10 @@ def test_unaugmented_views_are_the_eval_planes_and_offsets_stay_in_the_window() 
         idx[:, :, k] = 1.0 + k
     geo = geometry(idx)
     centre = round(geo["com"][2])
-    seen = {round(float(TriPlaneViews(8, offset=5, lr_swap_p=0.0)(idx)[0][0].mean())) - 1
-            for _ in range(200)}
+    seen = {
+        round(float(TriPlaneViews(8, offset=5, lr_swap_p=0.0)(idx)[0][0].mean())) - 1
+        for _ in range(200)
+    }
     assert seen <= set(range(centre - 5, centre + 6)) and len(seen) > 5
 
 
@@ -140,10 +146,15 @@ def test_left_right_flip_mirrors_axial_and_coronal_only() -> None:
 def test_geometric_and_elastic_views_keep_shape_and_change_pixels() -> None:
     vol = canvas(brain())
     clean = TriPlaneEval(48)(vol)
-    views = TriPlaneViews(48, offset=0, lr_swap_p=0.0, side_range=(1 / 1.2, 0.92),
-                          centered_crop=False, degrees=5.0,
-                          elastic={"control_points": 7, "max_displacement": 2.0,
-                                   "locked_borders": 2})(vol)
+    views = TriPlaneViews(
+        48,
+        offset=0,
+        lr_swap_p=0.0,
+        side_range=(1 / 1.2, 0.92),
+        centered_crop=False,
+        degrees=5.0,
+        elastic={"control_points": 7, "max_displacement": 2.0, "locked_borders": 2},
+    )(vol)
     assert len(views) == 2 and all(v.shape == (3, 48, 48) for v in views)
     assert not torch.allclose(views[0], clean)
     assert torch.isfinite(views[0]).all()
@@ -155,9 +166,11 @@ def test_build_transforms_from_the_recipes() -> None:
     from t5_ssl import recipes
     from t5_ssl.data.brain2d import build_brain2d_transforms
     from t5_ssl.data.paths import PROJECT_ROOT
+
     for recipe in ("geo", "noise", "elastic_tio_gpu", "flip"):
-        overrides = recipes.overrides("vicreg", "campaign_augval", roi="brain2d",
-                                      backbone="tri2d_cnx", aug_recipe=recipe)
+        overrides = recipes.overrides(
+            "vicreg", "campaign_augval", roi="brain2d", backbone="tri2d_cnx", aug_recipe=recipe
+        )
         with initialize_config_dir(config_dir=str(PROJECT_ROOT / "configs"), version_base="1.3"):
             cfg = compose(config_name="train", overrides=overrides)
         train, val = build_brain2d_transforms(cfg)
@@ -174,6 +187,7 @@ def test_build_transforms_from_the_recipes() -> None:
 
 def test_recipes_pair_brain2d_with_triplane_backbones() -> None:
     from t5_ssl import recipes
+
     with pytest.raises(ValueError, match="tri2d"):
         recipes.overrides("vicreg", roi="brain2d", backbone="convnext_tiny")
     with pytest.raises(ValueError, match="tri2d"):
@@ -217,6 +231,7 @@ def test_rotate_planes_turns_every_plane_of_a_sample_alike() -> None:
 
 def test_cached_geometry_is_the_geometry_and_is_reused() -> None:
     from t5_ssl.data.brain2d import geometry_cached
+
     vol = canvas(brain(seed=3))
     first = geometry_cached(vol)
     assert geometry_cached(vol.clone()) is first
@@ -233,7 +248,7 @@ def test_multislice_probe_input_and_backbone_average() -> None:
     torch.testing.assert_close(multi[3:6], TriPlaneEval(32)(vol))
     backbone = TriPlaneBackbone(Flat(), 3, "concat")
     x = multi[None]
-    expected = torch.stack([backbone(x[:, 3 * k:3 * k + 3]) for k in range(3)]).mean(dim=0)
+    expected = torch.stack([backbone(x[:, 3 * k : 3 * k + 3]) for k in range(3)]).mean(dim=0)
     torch.testing.assert_close(backbone(x), expected)
 
 

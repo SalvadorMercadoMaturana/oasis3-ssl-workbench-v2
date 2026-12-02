@@ -5,8 +5,8 @@
 
 1. ``make_experiment_dir``: ``<log_root>/<run_name>/`` with the resolved ``config.yaml``.
 2. ``build_transforms``: the training views and the deterministic evaluation views
-   (3D ROI cubes: ``t5_ssl.data.roi3d``; whole-brain planes: ``t5_ssl.data.brain2d``;
-   2D slices: ``t5_ssl.data.augmentations``).
+   (3D ROI cubes: ``t5_ssl.data.views3d``; whole-brain planes: ``t5_ssl.data.brain2d``;
+   2D slices: ``t5_ssl.data.views2d``).
 3. ``build_datamodule``: cached ROI cubes or brain canvases (``CACHE_SOURCES``), LMDB
    slices or NIfTI slices.
 4. ``build_backbone``: the encoder (ResNet / ConvNeXt / ViT / MedicalNet, 2D or 3D) and
@@ -45,19 +45,16 @@ from omegaconf import DictConfig, OmegaConf
 from torch import nn
 
 from t5_ssl.callbacks.representation_health import RepresentationHealthCallback
-from t5_ssl.data.augmentations import (
+from t5_ssl.data.clinical import clinical_rows
+from t5_ssl.data.paths import DEFAULT_CSV, DEFAULT_IMAGE_ROOT, DEFAULT_LMDB
+from t5_ssl.data.slices_lmdb import OASIS3LMDBDataModule, OASIS3LMDBSliceDataset
+from t5_ssl.data.slices_nifti import OASIS3DataModule
+from t5_ssl.data.views2d import (
     DeterministicSSLViews,
     DINOv2ViewTransform,
     EvalTransform,
     SSLViewTransform,
 )
-from t5_ssl.data.oasis3_datamodule import OASIS3DataModule
-from t5_ssl.data.oasis3_lmdb_datamodule import (
-    OASIS3LMDBDataModule,
-    OASIS3LMDBSliceDataset,
-    clinical_rows,
-)
-from t5_ssl.data.paths import DEFAULT_CSV, DEFAULT_IMAGE_ROOT, DEFAULT_LMDB
 from t5_ssl.losses.byol import BYOLLoss
 from t5_ssl.losses.dinov2 import DINOv2Loss
 from t5_ssl.losses.mae import SimMIMLoss
@@ -102,8 +99,10 @@ def get_experiment_dir_name(cfg: DictConfig) -> str:
     elif loss_name in ("mae", "mae_vicreg"):
         params_parts.append(f"mask{cfg.loss.get('mask_ratio', 0.6):g}")
     elif loss_name == "pretext":
-        params_parts.append(f"rot{cfg.loss.get('rotation_classes', 10)}"
-                            f"-jig{cfg.loss.get('jigsaw_permutations', 0)}")
+        params_parts.append(
+            f"rot{cfg.loss.get('rotation_classes', 10)}"
+            f"-jig{cfg.loss.get('jigsaw_permutations', 0)}"
+        )
 
     # Model backbone variant
     backbone_variant = str(cfg.model.backbone.get("variant", "convnext_tiny"))
@@ -193,8 +192,9 @@ def build_loss(cfg: DictConfig) -> VICRegLoss | BYOLLoss | DINOv2Loss | SimMIMLo
     raise ValueError(msg)
 
 
-def build_datamodule(cfg: DictConfig, train_transform: Any,
-                     eval_transform: Any) -> OASIS3DataModule | OASIS3LMDBDataModule:
+def build_datamodule(
+    cfg: DictConfig, train_transform: Any, eval_transform: Any
+) -> OASIS3DataModule | OASIS3LMDBDataModule:
     """Select the local OASIS3 data source while preserving one batch contract."""
     data_cfg = cfg.data
     if int(cfg.model.backbone.in_channels) != int(data_cfg.get("channels", 1)):
@@ -203,6 +203,8 @@ def build_datamodule(cfg: DictConfig, train_transform: Any,
         # brain2d: the same subject-safe datamodule over whole-brain canvases; the
         # transforms (t5_ssl.data.brain2d) turn each canvas into its planes.
         from t5_ssl.data.roi3d import ROI3DDataModule
+        from t5_ssl.data.views3d import probe_transform
+
         # augmentation.val_views=train: the SSL validation loss sees the training
         # augmentations (fixed per session), not the clean cube and its mirror;
         # downstream evaluation keeps its own deterministic transform.
@@ -211,15 +213,30 @@ def build_datamodule(cfg: DictConfig, train_transform: Any,
             raise ValueError(f"augmentation.val_views must be 'fixed' or 'train', got {val_views}")
         augmented_val = val_views == "train"
         return ROI3DDataModule(
-            csv_path=data_cfg.get("csv_path", DEFAULT_CSV), cache_path=data_cfg.cache_path,
-            manifest_path=data_cfg.manifest_path, batch_size=data_cfg.get("batch_size", 16),
-            num_workers=data_cfg.get("num_workers", 0), pin_memory=data_cfg.get("pin_memory", False),
+            csv_path=data_cfg.get("csv_path", DEFAULT_CSV),
+            cache_path=data_cfg.cache_path,
+            manifest_path=data_cfg.manifest_path,
+            batch_size=data_cfg.get("batch_size", 16),
+            num_workers=data_cfg.get("num_workers", 0),
+            pin_memory=data_cfg.get("pin_memory", False),
             one_session_per_subject_train=data_cfg.get("one_session_per_subject_train", True),
-            seed=data_cfg.get("seed", 42), train_transform=train_transform,
-            eval_transform=eval_transform, prefetch_factor=data_cfg.get("prefetch_factor", None),
+            seed=data_cfg.get("seed", 42),
+            train_transform=train_transform,
+            eval_transform=eval_transform,
+            prefetch_factor=data_cfg.get("prefetch_factor", None),
             val_transform=train_transform if augmented_val else None,
-            val_view_seed=int(cfg.augmentation.get("val_view_seed", 12345)) if augmented_val else None,
-            train_monitor_subjects=int(data_cfg.get("train_monitor_subjects", 0)) if augmented_val else 0)
+            val_view_seed=int(cfg.augmentation.get("val_view_seed", 12345))
+            if augmented_val
+            else None,
+            train_monitor_subjects=int(data_cfg.get("train_monitor_subjects", 0))
+            if augmented_val
+            else 0,
+            cross_session_p=float(data_cfg.get("cross_session_p", 0.0)),
+            pair_min_days=int(data_cfg.get("pair_min_days", 0)),
+            pair_transform=probe_transform(cfg) if int(data_cfg.get("pair_min_days", 0)) else None,
+            probe_primary_only=bool(data_cfg.get("probe_primary_only", False)),
+            ssl_extra_cache=data_cfg.get("ssl_extra_cache", None),
+        )
     common = dict(
         csv_path=data_cfg.get("csv_path", DEFAULT_CSV),
         batch_size=data_cfg.get("batch_size", 16),
@@ -245,16 +262,22 @@ def build_datamodule(cfg: DictConfig, train_transform: Any,
             views_per_subject_epoch=data_cfg.get("views_per_subject_epoch", 1),
             train_cache_capacity=data_cfg.get("train_cache_capacity", 128),
             eval_cache_capacity=data_cfg.get("eval_cache_capacity", 32),
-            balanced_sampler=data_cfg.get("balanced_sampler", False), **common)
+            balanced_sampler=data_cfg.get("balanced_sampler", False),
+            **common,
+        )
     if source == "nifti":
         return OASIS3DataModule(
             image_root=data_cfg.get("image_root", DEFAULT_IMAGE_ROOT),
-            max_volumes=data_cfg.get("max_volumes", None), **common)
+            max_volumes=data_cfg.get("max_volumes", None),
+            **common,
+        )
     raise ValueError(f"Unknown OASIS3 data source: {source}")
 
 
 def _build_health_callback(
-    cfg: DictConfig, dm: OASIS3LMDBDataModule, exp_dir: Path,
+    cfg: DictConfig,
+    dm: OASIS3LMDBDataModule,
+    exp_dir: Path,
 ) -> RepresentationHealthCallback:
     """Assemble the representation-health callback from the val split already in `dm`."""
     assert dm.val_dataset is not None
@@ -277,9 +300,14 @@ def _build_health_callback(
     if dm.slices_per_volume == 1:
         band = max(0.02, 1.5 / 97)
         neighbor_dataset = OASIS3LMDBSliceDataset(
-            records, dm.lmdb_path, channels=dm.channels, plane=dm.plane,
-            slices_per_volume=2, slice_range=(max(0.0, center - band), min(1.0, center + band)),
-            transform=EvalTransform(image_size), cache_capacity=dm.eval_cache_capacity,
+            records,
+            dm.lmdb_path,
+            channels=dm.channels,
+            plane=dm.plane,
+            slices_per_volume=2,
+            slice_range=(max(0.0, center - band), min(1.0, center + band)),
+            transform=EvalTransform(image_size),
+            cache_capacity=dm.eval_cache_capacity,
         )
         neighbor_group_ids = [str(i // 2) for i in range(len(neighbor_dataset))]
 
@@ -290,20 +318,31 @@ def _build_health_callback(
     val_subjects = set(dm.split_subject_ids.get("val", []))
     session_dataset = None
     if val_subjects:
-        session_rows = [row for row in clinical_rows(dm.csv_path) if row["subject"] in val_subjects]
+        session_rows = [
+            row for row in clinical_rows(dm.csv_path) if row["subject"] in val_subjects
+        ]
         if len({row["session"] for row in session_rows}) > len(val_subjects):
             session_dataset = OASIS3LMDBSliceDataset(
-                session_rows, dm.lmdb_path, channels=dm.channels, plane=dm.plane,
-                slice_range=slice_range, transform=EvalTransform(image_size),
+                session_rows,
+                dm.lmdb_path,
+                channels=dm.channels,
+                plane=dm.plane,
+                slice_range=slice_range,
+                transform=EvalTransform(image_size),
                 cache_capacity=dm.eval_cache_capacity,
             )
 
     return RepresentationHealthCallback(
-        dm.val_dataset, exp_dir, every_n_epochs=cfg.trainer.get("health_check_every_n_epochs", 1),
+        dm.val_dataset,
+        exp_dir,
+        every_n_epochs=cfg.trainer.get("health_check_every_n_epochs", 1),
         batch_size=cfg.data.get("batch_size", 16),
-        neighbor_dataset=neighbor_dataset, neighbor_group_ids=neighbor_group_ids,
+        neighbor_dataset=neighbor_dataset,
+        neighbor_group_ids=neighbor_group_ids,
         session_dataset=session_dataset,
-        ages=ages, sexes=sexes, groups=groups,
+        ages=ages,
+        sexes=sexes,
+        groups=groups,
     )
 
 
@@ -351,29 +390,37 @@ def build_transforms(cfg: DictConfig) -> tuple[Any, Any]:
         gamma_range=tuple(aug_cfg.get("gamma_range", (1.0, 1.0))),
         bias_field_p=aug_cfg.get("bias_field_p", 0.0),
         bias_field_alpha=aug_cfg.get("bias_field_alpha", 0.15),
-        torchio_transforms=(OmegaConf.to_container(aug_cfg.torchio, resolve=True)
-                            if aug_cfg.get("torchio") else None),
+        torchio_transforms=(
+            OmegaConf.to_container(aug_cfg.torchio, resolve=True)
+            if aug_cfg.get("torchio")
+            else None
+        ),
     )
     eval_view_kwargs = dict(
         horizontal_flip=aug_cfg.get("horizontal_flip_p", 0.5) > 0,
         second_view_angle=min(float(aug_cfg.get("affine_degrees", 15.0)), 5.0),
     )
     if str(cfg.data.get("source", "")) == "roi3d":
-        from t5_ssl.data.roi3d import build_roi3d_transforms
+        from t5_ssl.data.views3d import build_roi3d_transforms
+
         train_transform, eval_transform = build_roi3d_transforms(cfg)
     elif str(cfg.data.get("source", "")) == "brain2d":
         from t5_ssl.data.brain2d import build_brain2d_transforms
+
         train_transform, eval_transform = build_brain2d_transforms(cfg)
     elif loss_name == "dinov2":
         local_size = tuple(aug_cfg.get("local_size", (32, 32)))
         n_local = aug_cfg.get("n_local_crops", 2)
         train_transform = DINOv2ViewTransform(
-            **transform_kwargs, local_size=local_size,
+            **transform_kwargs,
+            local_size=local_size,
             local_crop_scale=tuple(aug_cfg.get("local_crop_scale", (0.1, 0.3))),
             n_local_crops=n_local,
         )
         eval_transform = DeterministicSSLViews(
-            image_size=image_size, local_size=local_size, n_local_crops=n_local,
+            image_size=image_size,
+            local_size=local_size,
+            n_local_crops=n_local,
             **eval_view_kwargs,
         )
     else:  # two global views: every other 2D method (VICReg, BYOL, MAE, pretext)
@@ -433,7 +480,9 @@ def build_ssl_module(cfg: DictConfig, backbone: nn.Module) -> L.LightningModule:
     schedule_epochs = opt_cfg.get("schedule_epochs", None) or max_epochs
 
     module_kwargs = dict(
-        backbone=backbone, projector=projector, loss_fn=loss_fn,
+        backbone=backbone,
+        projector=projector,
+        loss_fn=loss_fn,
         lr=opt_cfg.get("lr", 1e-4),
         weight_decay=opt_cfg.get("weight_decay", 1e-6),
         max_epochs=schedule_epochs,
@@ -452,14 +501,16 @@ def build_ssl_module(cfg: DictConfig, backbone: nn.Module) -> L.LightningModule:
             dropout=pred_cfg.get("dropout", 0.0),
         )
         model = BYOLLightningModule(
-            **module_kwargs, predictor=predictor,
+            **module_kwargs,
+            predictor=predictor,
             ema_base=cfg.loss.get("ema_base", 0.996),
             predictor_lr_mult=opt_cfg.get("predictor_lr_mult", 1.0),
         )
     elif loss_name == "dinov2":
         # Separate (untied) iBOT head for the masked patch tokens, as in DINOv2.
         model = DINOv2LightningModule(
-            **module_kwargs, patch_head=_dino_head(proj_cfg, backbone.out_dim),
+            **module_kwargs,
+            patch_head=_dino_head(proj_cfg, backbone.out_dim),
             mask_probability=cfg.loss.get("mask_probability", 0.5),
             mask_ratio_min_max=tuple(cfg.loss.get("mask_ratio_min_max", (0.1, 0.5))),
             min_mask_block=cfg.loss.get("min_mask_block", 4),
@@ -490,7 +541,8 @@ def build_ssl_module(cfg: DictConfig, backbone: nn.Module) -> L.LightningModule:
         recon_head = nn.Linear(backbone.out_dim, in_channels * patch_size**2)
         module_kwargs["projector"] = nn.Identity()
         model = MAELightningModule(
-            **module_kwargs, recon_head=recon_head,
+            **module_kwargs,
+            recon_head=recon_head,
             mask_ratio=cfg.loss.get("mask_ratio", 0.6),
         )
     elif loss_name == "mae_vicreg":
@@ -506,8 +558,10 @@ def build_ssl_module(cfg: DictConfig, backbone: nn.Module) -> L.LightningModule:
         )
         module_kwargs.pop("loss_fn")
         model = MAEVICRegLightningModule(
-            **module_kwargs, recon_head=recon_head,
-            mae_loss_fn=SimMIMLoss(), vicreg_loss_fn=vicreg_loss_fn,
+            **module_kwargs,
+            recon_head=recon_head,
+            mae_loss_fn=SimMIMLoss(),
+            vicreg_loss_fn=vicreg_loss_fn,
             mask_ratio=cfg.loss.get("mask_ratio", 0.6),
             mae_weight=cfg.loss.get("mae_weight", 1.0),
             vicreg_weight=cfg.loss.get("vicreg_weight", 1.0),
@@ -527,6 +581,17 @@ def build_ssl_module(cfg: DictConfig, backbone: nn.Module) -> L.LightningModule:
     if cfg.model.get("freeze_backbone_bn", False):
         model.freeze_backbone_bn = True
         model.bn_calibration_batches = cfg.model.get("bn_calibration_batches", None)
+    for key, cast in (("backbone_lr_mult", float), ("backbone_freeze_epochs", int)):
+        if cfg.model.get(key) is not None:
+            if not isinstance(model, DINOv2LightningModule):
+                raise ValueError(f"model.{key} is implemented for DINOv2 only")
+            setattr(model, key, cast(cfg.model.get(key)))
+    if float(cfg.model.get("longitudinal_weight", 0.0)) > 0:
+        if not isinstance(model, DINOv2LightningModule):
+            raise ValueError("model.longitudinal_weight is implemented for DINOv2 only")
+        if int(cfg.data.get("pair_min_days", 0)) <= 0:
+            raise ValueError("model.longitudinal_weight needs data.pair_min_days > 0")
+        model.enable_longitudinal(float(cfg.model.longitudinal_weight), backbone.out_dim)
     return model
 
 
@@ -539,18 +604,23 @@ def _weights_only(trainer_cfg: DictConfig) -> bool:
     return bool(trainer_cfg.get("checkpoint_weights_only", True))
 
 
-def build_callbacks(cfg: DictConfig, exp_dir: Path,
-                    extra_callbacks: list[L.Callback] | None = None) -> list[L.Callback]:
+def build_callbacks(
+    cfg: DictConfig, exp_dir: Path, extra_callbacks: list[L.Callback] | None = None
+) -> list[L.Callback]:
     """Step 6: early stopping on ``val/loss`` and the checkpoints (best ``val/loss`` + periodic)."""
     trainer_cfg = cfg.trainer
     weights_only = _weights_only(trainer_cfg)
     callbacks: list[L.Callback] = list(extra_callbacks or [])
     patience = trainer_cfg.get("early_stopping_patience", None)
     if patience is not None:
-        callbacks.append(EarlyStopping(
-            monitor="val/loss", mode="min", patience=int(patience),
-            min_delta=float(trainer_cfg.get("early_stopping_min_delta", 0.0)),
-        ))
+        callbacks.append(
+            EarlyStopping(
+                monitor="val/loss",
+                mode="min",
+                patience=int(patience),
+                min_delta=float(trainer_cfg.get("early_stopping_min_delta", 0.0)),
+            )
+        )
     if trainer_cfg.get("enable_checkpointing", True):
         # Kept for scripts that still glob "best-loss-epoch=*.ckpt"
         # (scripts/legacy/: evaluate_frozen_probe.py, finalize_full50.py,
@@ -562,31 +632,38 @@ def build_callbacks(cfg: DictConfig, exp_dir: Path,
         # snapshots below plus representation_health.json (effective_rank /
         # mean_feature_std / mean_cosine_similarity_diff_samples) and the loss
         # curves together — never from val/loss alone.
-        callbacks.append(ModelCheckpoint(
-            dirpath=exp_dir / "checkpoints",
-            filename="best-loss-epoch={epoch:02d}",
-            auto_insert_metric_name=False,
-            save_top_k=1,
-            monitor="val/loss",
-            mode="min",
-            save_last=False,
-            save_weights_only=weights_only,
-        ))
+        callbacks.append(
+            ModelCheckpoint(
+                dirpath=exp_dir / "checkpoints",
+                filename="best-loss-epoch={epoch:02d}",
+                auto_insert_metric_name=False,
+                save_top_k=1,
+                monitor="val/loss",
+                mode="min",
+                save_last=False,
+                save_weights_only=weights_only,
+            )
+        )
         # Periodic snapshots so any pre-collapse epoch can be recovered even
         # when it is not the val/loss optimum above. `checkpoint_keep_last: k`
         # rotates them (only the k most recent stay on disk); unset keeps all.
         keep_last = trainer_cfg.get("checkpoint_keep_last", None)
-        rotation = ({"save_top_k": int(keep_last), "monitor": "step", "mode": "max"}
-                    if keep_last else {"save_top_k": -1})
-        callbacks.append(ModelCheckpoint(
-            dirpath=exp_dir / "checkpoints",
-            filename="ckpt-epoch={epoch:02d}",
-            auto_insert_metric_name=False,
-            every_n_epochs=int(trainer_cfg.get("checkpoint_every_n_epochs", 5)),
-            save_last=True,
-            save_weights_only=weights_only,
-            **rotation,
-        ))
+        rotation = (
+            {"save_top_k": int(keep_last), "monitor": "step", "mode": "max"}
+            if keep_last
+            else {"save_top_k": -1}
+        )
+        callbacks.append(
+            ModelCheckpoint(
+                dirpath=exp_dir / "checkpoints",
+                filename="ckpt-epoch={epoch:02d}",
+                auto_insert_metric_name=False,
+                every_n_epochs=int(trainer_cfg.get("checkpoint_every_n_epochs", 5)),
+                save_last=True,
+                save_weights_only=weights_only,
+                **rotation,
+            )
+        )
     return callbacks
 
 
@@ -603,12 +680,21 @@ def write_split_records(dm: Any, exp_dir: Path) -> None:
         for split in ("train", "val", "test"):
             dataset = getattr(dm, f"{split}_dataset")
             for record in dataset.records:
-                writer.writerow([split, record["subject"], record["session"],
-                                 record.get("idx", ""), record.get("path", ""), record["group"]])
+                writer.writerow(
+                    [
+                        split,
+                        record["subject"],
+                        record["session"],
+                        record.get("idx", ""),
+                        record.get("path", ""),
+                        record["group"],
+                    ]
+                )
 
 
-def build_trainer(cfg: DictConfig, model: L.LightningModule, dm: Any, exp_dir: Path,
-                  callbacks: list[L.Callback]) -> tuple[L.Trainer, dict[str, Any]]:
+def build_trainer(
+    cfg: DictConfig, model: L.LightningModule, dm: Any, exp_dir: Path, callbacks: list[L.Callback]
+) -> tuple[L.Trainer, dict[str, Any]]:
     """Step 8: health callback (2D LMDB), gradient clipping, precision, runtime, ``Trainer``."""
     trainer_cfg = cfg.trainer
     loss_name = str(cfg.loss.name).lower()
@@ -627,22 +713,33 @@ def build_trainer(cfg: DictConfig, model: L.LightningModule, dm: Any, exp_dir: P
     # AdamW, channels_last, torch.compile with fallback, throughput monitor.
     # Without a perf node nothing changes; precision only degrades when the
     # device cannot run what was asked (bf16 without CUDA/Ampere).
-    precision = resolve_precision(trainer_cfg.get("precision", "32-true"),
-                                  trainer_cfg.get("accelerator", "auto"))
+    precision = resolve_precision(
+        trainer_cfg.get("precision", "32-true"), trainer_cfg.get("accelerator", "auto")
+    )
     example = None
     source = str(cfg.data.get("source", ""))
     if source in CACHE_SOURCES:
         import torch
+
         side = int(cfg.data.roi_size)
-        example = torch.rand(int(cfg.data.get("batch_size", 16)),
-                             int(cfg.model.backbone.get("in_channels", 1)),
-                             *(side,) * CACHE_SOURCES[source])
+        example = torch.rand(
+            int(cfg.data.get("batch_size", 16)),
+            int(cfg.model.backbone.get("in_channels", 1)),
+            *(side,) * CACHE_SOURCES[source],
+        )
     runtime = apply_runtime(cfg, model, precision, example)
     if perf_settings(cfg)["monitor"]:
-        callbacks.append(PerfMonitor(exp_dir / "perf.json", extra={
-            **runtime, "batch_size": int(cfg.data.get("batch_size", 16)),
-            "accumulate_grad_batches": int(trainer_cfg.get("accumulate_grad_batches", 1)),
-            "num_workers": int(cfg.data.get("num_workers", 0))}))
+        callbacks.append(
+            PerfMonitor(
+                exp_dir / "perf.json",
+                extra={
+                    **runtime,
+                    "batch_size": int(cfg.data.get("batch_size", 16)),
+                    "accumulate_grad_batches": int(trainer_cfg.get("accumulate_grad_batches", 1)),
+                    "num_workers": int(cfg.data.get("num_workers", 0)),
+                },
+            )
+        )
     csv_logger = CSVLogger(save_dir=str(exp_dir.parent), name=exp_dir.name, version="")
 
     trainer = L.Trainer(
@@ -682,25 +779,29 @@ def train(cfg: DictConfig, extra_callbacks: list[L.Callback] | None = None) -> d
     if cfg.get("seed") is not None:
         L.seed_everything(cfg.seed, workers=True)
 
-    exp_dir = make_experiment_dir(cfg)                                    # 1
-    train_transform, eval_transform = build_transforms(cfg)               # 2
-    dm = build_datamodule(cfg, train_transform, eval_transform)           # 3
-    backbone = build_backbone(cfg)                                        # 4
-    model = build_ssl_module(cfg, backbone)                               # 5
-    callbacks = build_callbacks(cfg, exp_dir, extra_callbacks)            # 6
-    dm.prepare_data()                                                     # 7
+    exp_dir = make_experiment_dir(cfg)  # 1
+    train_transform, eval_transform = build_transforms(cfg)  # 2
+    dm = build_datamodule(cfg, train_transform, eval_transform)  # 3
+    backbone = build_backbone(cfg)  # 4
+    model = build_ssl_module(cfg, backbone)  # 5
+    callbacks = build_callbacks(cfg, exp_dir, extra_callbacks)  # 6
+    dm.prepare_data()  # 7
     dm.setup(stage="fit")
     write_split_records(dm, exp_dir)
     trainer, runtime = build_trainer(cfg, model, dm, exp_dir, callbacks)  # 8
 
-    trainer.fit(model, datamodule=dm,                                     # 9
-                ckpt_path=cfg.trainer.get("ckpt_path", None))
+    trainer.fit(
+        model,
+        datamodule=dm,  # 9
+        ckpt_path=cfg.trainer.get("ckpt_path", None),
+    )
     if cfg.trainer.get("enable_checkpointing", True):
         # Lightning's ModelCheckpoint(save_last=True) can retain the last *best*
         # epoch when no later validation loss improves. Save the final state
         # explicitly so frozen probes always evaluate all requested epochs.
-        trainer.save_checkpoint(str(exp_dir / "checkpoints" / "last.ckpt"),
-                                weights_only=_weights_only(cfg.trainer))
+        trainer.save_checkpoint(
+            str(exp_dir / "checkpoints" / "last.ckpt"), weights_only=_weights_only(cfg.trainer)
+        )
     logger.info("Training completed successfully. Artifacts saved in: %s", exp_dir)
 
     return {

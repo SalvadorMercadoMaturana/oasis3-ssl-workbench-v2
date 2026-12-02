@@ -13,8 +13,14 @@ class ViTBackbone(BaseBackbone):
     """ViT for four-channel MRI with interpolated positions for local crops."""
 
     def __init__(
-        self, in_channels: int = 4, image_size: int = 64, patch_size: int = 8,
-        embed_dim: int = 192, depth: int = 4, num_heads: int = 3, pool: str = "cls",
+        self,
+        in_channels: int = 4,
+        image_size: int = 64,
+        patch_size: int = 8,
+        embed_dim: int = 192,
+        depth: int = 4,
+        num_heads: int = 3,
+        pool: str = "cls",
     ) -> None:
         super().__init__()
         if image_size % patch_size or embed_dim % num_heads:
@@ -30,8 +36,13 @@ class ViTBackbone(BaseBackbone):
         self.mask_token = nn.Parameter(torch.zeros(1, 1, embed_dim))
         self.pos_embed = nn.Parameter(torch.zeros(1, 1 + grid * grid, embed_dim))
         layer = nn.TransformerEncoderLayer(
-            d_model=embed_dim, nhead=num_heads, dim_feedforward=embed_dim * 4,
-            dropout=0.0, activation="gelu", batch_first=True, norm_first=True,
+            d_model=embed_dim,
+            nhead=num_heads,
+            dim_feedforward=embed_dim * 4,
+            dropout=0.0,
+            activation="gelu",
+            batch_first=True,
+            norm_first=True,
         )
         self.blocks = nn.TransformerEncoder(layer, num_layers=depth, enable_nested_tensor=False)
         self.norm = nn.LayerNorm(embed_dim)
@@ -45,7 +56,9 @@ class ViTBackbone(BaseBackbone):
         return self._out_dim
 
     def forward_tokens(
-        self, x: torch.Tensor, mask: torch.Tensor | None = None,
+        self,
+        x: torch.Tensor,
+        mask: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return CLS ``(B,D)`` and patch tokens ``(B,N,D)``."""
         patches = self.patch_embed(x)
@@ -57,8 +70,11 @@ class ViTBackbone(BaseBackbone):
             patches = torch.where(mask.unsqueeze(-1), self.mask_token, patches)
         original_grid = int((self.pos_embed.shape[1] - 1) ** 0.5)
         patch_pos = self.pos_embed[:, 1:].reshape(1, self.out_dim, original_grid, original_grid)
-        patch_pos = F.interpolate(patch_pos, size=(height, width), mode="bicubic",
-                                  align_corners=False).flatten(2).transpose(1, 2)
+        patch_pos = (
+            F.interpolate(patch_pos, size=(height, width), mode="bicubic", align_corners=False)
+            .flatten(2)
+            .transpose(1, 2)
+        )
         tokens = torch.cat((self.cls_token.expand(x.shape[0], -1, -1), patches), dim=1)
         tokens = tokens + torch.cat((self.pos_embed[:, :1], patch_pos), dim=1)
         tokens = self.norm(self.blocks(tokens))

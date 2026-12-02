@@ -20,7 +20,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from t5_ssl.data.roi3d import ROIEval3D, ROIView3DTransform  # noqa: E402
+from t5_ssl.data.views3d import ROIEval3D, ROIView3DTransform  # noqa: E402
 
 SPECS = {
     "spike": (lambda k: {"name": "RandomSpike", "num_spikes": 1, "intensity": k}, 0.01, 3.0),

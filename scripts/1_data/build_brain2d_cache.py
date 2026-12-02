@@ -29,8 +29,11 @@ from t5_ssl.data.paths import DEFAULT_CSV, DEFAULT_LMDB  # noqa: E402
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--like", default=str(ROOT / "data/roi3d/hippo_s32.json"),
-                    help="ROI cache whose sessions (idx) to preprocess")
+    ap.add_argument(
+        "--like",
+        default=str(ROOT / "data/roi3d/hippo_s32.json"),
+        help="ROI cache whose sessions (idx) to preprocess",
+    )
     ap.add_argument("--out", default=str(ROOT / "data/brain2d/brain_mni2.npy"))
     ap.add_argument("--lmdb", default=DEFAULT_LMDB)
     ap.add_argument("--csv", default=DEFAULT_CSV)
@@ -38,14 +41,15 @@ def main() -> None:
     args = ap.parse_args()
     idx = json.loads(Path(args.like).read_text(encoding="utf-8"))["idx"]
     if args.limit:
-        idx = idx[:args.limit]
+        idx = idx[: args.limit]
     with Path(args.csv).open(encoding="utf-8") as stream:
         codes = {row["idx"]: row["original_code"] for row in csv.DictReader(stream)}
     start = time.time()
-    meta = build_cache(args.out, lmdb_path=args.lmdb, idx=idx,
-                       sessions=[codes[i] for i in idx])
-    print(f"{meta['sessions']} sessions -> {args.out}: canvas {meta['canvas']}, boxes "
-          f"{meta['box_shape_min']}..{meta['box_shape_max']} ({time.time() - start:.0f} s)")
+    meta = build_cache(args.out, lmdb_path=args.lmdb, idx=idx, sessions=[codes[i] for i in idx])
+    print(
+        f"{meta['sessions']} sessions -> {args.out}: canvas {meta['canvas']}, boxes "
+        f"{meta['box_shape_min']}..{meta['box_shape_max']} ({time.time() - start:.0f} s)"
+    )
 
 
 if __name__ == "__main__":

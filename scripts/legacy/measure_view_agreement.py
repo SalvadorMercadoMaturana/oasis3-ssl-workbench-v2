@@ -24,8 +24,8 @@ import torch
 import yaml
 from torchvision.transforms import functional as F
 
-from t5_ssl.data.augmentations import SSLViewTransform
-from t5_ssl.data.oasis3_lmdb_datamodule import OASIS3LMDBDataModule
+from t5_ssl.data.views2d import SSLViewTransform
+from t5_ssl.data.slices_lmdb import OASIS3LMDBDataModule
 
 
 def correlation(left: torch.Tensor, right: torch.Tensor) -> float:

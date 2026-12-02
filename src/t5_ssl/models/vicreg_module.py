@@ -22,8 +22,13 @@ class VICRegLightningModule(SSLLightningModule):
     """
 
     def __init__(
-        self, *, backbone: nn.Module, projector: nn.Module, loss_fn: VICRegLoss,
-        queue_size: int = 0, **kwargs: Any,
+        self,
+        *,
+        backbone: nn.Module,
+        projector: nn.Module,
+        loss_fn: VICRegLoss,
+        queue_size: int = 0,
+        **kwargs: Any,
     ) -> None:
         super().__init__(backbone=backbone, projector=projector, loss_fn=loss_fn, **kwargs)
         if queue_size < 0:
@@ -47,7 +52,7 @@ class VICRegLightningModule(SSLLightningModule):
         n = features.shape[0]
         ptr = int(self.queue_ptr.item())
         if n >= self.queue_size:
-            self.queue.copy_(features[-self.queue_size:])
+            self.queue.copy_(features[-self.queue_size :])
             ptr = 0
         else:
             end = ptr + n
@@ -69,10 +74,21 @@ class VICRegLightningModule(SSLLightningModule):
         z2 = self.projector(h2)
         queue = self._queue_sample() if stage == "train" else None
         total_loss, metrics = self.loss_fn(z1, z2, h1, h2, queue=queue)
-        self.log(f"{stage}/loss", total_loss, on_step=stage == "train", on_epoch=True,
-                 prog_bar=True, sync_dist=True)
-        self.log(f"{stage}/queue_fill", float(self.queue_filled.item()) if self.queue_size else 0.0,
-                 on_step=False, on_epoch=True, sync_dist=True)
+        self.log(
+            f"{stage}/loss",
+            total_loss,
+            on_step=stage == "train",
+            on_epoch=True,
+            prog_bar=True,
+            sync_dist=True,
+        )
+        self.log(
+            f"{stage}/queue_fill",
+            float(self.queue_filled.item()) if self.queue_size else 0.0,
+            on_step=False,
+            on_epoch=True,
+            sync_dist=True,
+        )
         for name, value in metrics.items():
             self.log(f"{stage}/{name}", value, on_step=False, on_epoch=True, sync_dist=True)
         if stage == "train":
@@ -83,7 +99,8 @@ class VICRegLightningModule(SSLLightningModule):
         """Update online parameters, then push this batch's projections into the queue."""
         return self._step(batch, "train")
 
-    def validation_step(self, batch: dict[str, Any], batch_idx: int,
-                        dataloader_idx: int = 0) -> torch.Tensor:
+    def validation_step(
+        self, batch: dict[str, Any], batch_idx: int, dataloader_idx: int = 0
+    ) -> torch.Tensor:
         """Score VICReg on the current batch alone, without touching the queue."""
         return self._step(batch, "val")

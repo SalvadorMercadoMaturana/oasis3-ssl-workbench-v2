@@ -69,7 +69,7 @@ def variant_tags(k: int = 0) -> list[tuple[str, str]]:
     """
     tags = [(f"ing_f{k}", "")]
     for p in sorted(RUNS.glob(f"ing_*_f{k}")):
-        v = p.name[len("ing_"):].rsplit("_f", 1)[0]
+        v = p.name[len("ing_") :].rsplit("_f", 1)[0]
         if v not in ("init", "sup"):
             tags.append((p.name, f" {v}"))
     return tags
@@ -81,8 +81,10 @@ def ens(tag: str, name: str, k: int = 0, root: Path = RUNS) -> dict | None:
         return None
     out = pp.ensemble(docs, r5.AGES[k])
     out["n_seeds"] = len(docs)
-    out["minutes"] = [json.loads((d["dir"] / "result.json").read_text().splitlines()[0])
-                      .get("minutes") for d in docs]
+    out["minutes"] = [
+        json.loads((d["dir"] / "result.json").read_text().splitlines()[0]).get("minutes")
+        for d in docs
+    ]
     return out
 
 
@@ -114,9 +116,11 @@ def frozen_table() -> tuple[list[str], dict]:
     rows = {backbone_of(n + "_s1"): ens(tag, n) for n in names}
     rows = {k: v for k, v in rows.items() if v is not None}
     ref = rows.get(REF_BB)
-    lines = ["| Ingesta / backbone | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
-             "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. vs actual [IC 95 %] |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
+    lines = [
+        "| Ingesta / backbone | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
+        "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. vs actual [IC 95 %] |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|",
+    ]
     for bb, e in sorted(rows.items(), key=lambda kv: -m3(kv[1]["cv_rep"])):
         delta = "—" if bb == REF_BB or ref is None else fmt_delta(cv_delta(e, ref)["mean3"])
         lines.append(f"| `{bb}` | {cell(e, 'cv_rep')} | {cell(e, 'test')} | {delta} |")
@@ -136,9 +140,11 @@ def screen_table() -> tuple[list[str], dict]:
                     found.setdefault(bb + suffix, {})[key] = e
     ref = found.get(REF_BB, {})
     head = " | ".join(f"{METHODS[k][0]} CV / test" for k in METHODS)
-    lines = [f"| Ingesta / backbone | {head} | media CV comp. | media test comp. | "
-             "Δ CV comp. vs actual (media de métodos) |",
-             "|---|" + "---|" * len(METHODS) + "---:|---:|---|"]
+    lines = [
+        f"| Ingesta / backbone | {head} | media CV comp. | media test comp. | "
+        "Δ CV comp. vs actual (media de métodos) |",
+        "|---|" + "---|" * len(METHODS) + "---:|---:|---|",
+    ]
     summary = {}
     order = sorted(found, key=lambda bb: -np.mean([m3(e["cv_rep"]) for e in found[bb].values()]))
     for bb in order:
@@ -154,13 +160,20 @@ def screen_table() -> tuple[list[str], dict]:
         cv_mean = np.mean([m3(e["cv_rep"]) for e in found[bb].values()])
         te_mean = np.mean([m3(e["test"]) for e in found[bb].values()])
         d = f"{np.mean(deltas):+.3f} ({len(deltas)} métodos)" if deltas else "—"
-        lines.append(f"| `{bb}` | " + " | ".join(cells) + f" | {cv_mean:.3f} | {te_mean:.3f} | {d} |")
-        summary[bb] = {k: {"cv": e["cv_rep"], "test": e["test"], "minutes": e["minutes"]}
-                       for k, e in found[bb].items()}
+        lines.append(
+            f"| `{bb}` | " + " | ".join(cells) + f" | {cv_mean:.3f} | {te_mean:.3f} | {d} |"
+        )
+        summary[bb] = {
+            k: {"cv": e["cv_rep"], "test": e["test"], "minutes": e["minutes"]}
+            for k, e in found[bb].items()
+        }
     # per-method detail with bootstrap intervals
-    detail = ["", "| Método | Ingesta | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
-              "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. [IC 95 %] | Δ test comp. [IC 95 %] |",
-              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|"]
+    detail = [
+        "",
+        "| Método | Ingesta | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
+        "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. [IC 95 %] | Δ test comp. [IC 95 %] |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|",
+    ]
     for key in METHODS:
         for bb in order:
             e = found[bb].get(key)
@@ -171,8 +184,10 @@ def screen_table() -> tuple[list[str], dict]:
             else:
                 dc = fmt_delta(cv_delta(e, ref[key])["mean3"])
                 dt = fmt_delta(test_delta(e, ref[key])["mean3"])
-            detail.append(f"| {METHODS[key][0]} | `{bb}` | {cell(e, 'cv_rep')} | {cell(e, 'test')} "
-                          f"| {dc} | {dt} |")
+            detail.append(
+                f"| {METHODS[key][0]} | `{bb}` | {cell(e, 'cv_rep')} | {cell(e, 'test')} "
+                f"| {dc} | {dt} |"
+            )
     return lines + detail, summary
 
 
@@ -204,8 +219,13 @@ def pooled(folds: dict) -> dict:
     y = np.concatenate([folds[k]["_test"][0] for k in r5.FOLDS])
     p = np.concatenate([folds[k]["_test"][1] for k in r5.FOLDS])
     shift = np.concatenate([folds[k]["_test"][1] - folds[k]["threshold_rep"] for k in r5.FOLDS])
-    out = {"n": len(y), "ad": int(y.sum()), "auc": pp.auc(y, p), "aupr": pp.aupr(y, p),
-           "f1_macro": pp.at_threshold(y, shift, 0.0)["f1_macro"]}
+    out = {
+        "n": len(y),
+        "ad": int(y.sum()),
+        "auc": pp.auc(y, p),
+        "aupr": pp.aupr(y, p),
+        "f1_macro": pp.at_threshold(y, shift, 0.0)["f1_macro"],
+    }
     out["mean3"] = (out["auc"] + out["aupr"] + out["f1_macro"]) / 3
     return out
 
@@ -215,25 +235,41 @@ def fold_mean(folds: dict, where: str, metric: str) -> tuple[float, float]:
     return float(np.mean(v)), float(np.std(v, ddof=1))
 
 
-def outer_table(bb: str, prefix: str = "ing", seeds: set[int] | None = None
-                ) -> tuple[list[str], dict]:
+def outer_table(
+    bb: str, prefix: str = "ing", seeds: set[int] | None = None
+) -> tuple[list[str], dict]:
     """Compare the chosen ingestion ``bb`` with the current one on the five outer folds.
 
     New runs: ``<prefix>_f<k>`` (SSL) and ``ing_init_f<k>`` (sin SSL) of this campaign;
     current ingestion: the outer-fold runs of report_outer5 (fold 0 of the earlier
     campaigns). ``seeds`` keeps the same seeds on both sides (e.g. {1}).
     """
-    lines = ["| Modelo | Ingesta | Semillas | CV comp. (media ± DE) | Test AUROC | Test AUPR | "
-             "Test F1 | **Test comp.** | Test agrupado AUROC / AUPR / F1 / comp. | "
-             "Δ test comp. vs actual [IC 95 %] |",
-             "|---|---|---:|---|---|---|---|---|---|---|"]
+    lines = [
+        "| Modelo | Ingesta | Semillas | CV comp. (media ± DE) | Test AUROC | Test AUPR | "
+        "Test F1 | **Test comp.** | Test agrupado AUROC / AUPR / F1 / comp. | "
+        "Δ test comp. vs actual [IC 95 %] |",
+        "|---|---|---:|---|---|---|---|---|---|---|",
+    ]
     summary = {}
-    rows = [(key, label, lambda k, base=base: (RUNS, f"{prefix}_f{k}", run_name(base, bb)),
-             lambda k, ref_key=ref_key: r5.fold_source(
-                 ref_key, k, PRETEXT_REF if ref_key == "pretext" else None))
-            for key, (label, base, ref_key) in METHODS.items()]
-    rows.append(("init", "sin SSL", lambda k: (RUNS, f"ing_init_f{k}", f"vicreg_init__bb{bb}__roi32"),
-                 lambda k: r5.fold_source("init_cnx", k)))
+    rows = [
+        (
+            key,
+            label,
+            lambda k, base=base: (RUNS, f"{prefix}_f{k}", run_name(base, bb)),
+            lambda k, ref_key=ref_key: r5.fold_source(
+                ref_key, k, PRETEXT_REF if ref_key == "pretext" else None
+            ),
+        )
+        for key, (label, base, ref_key) in METHODS.items()
+    ]
+    rows.append(
+        (
+            "init",
+            "sin SSL",
+            lambda k: (RUNS, f"ing_init_f{k}", f"vicreg_init__bb{bb}__roi32"),
+            lambda k: r5.fold_source("init_cnx", k),
+        )
+    )
     for key, label, new_source, ref_source in rows:
         new = outer_folds(new_source, seeds)
         ref = outer_folds(ref_source, seeds)
@@ -250,12 +286,15 @@ def outer_table(bb: str, prefix: str = "ing", seeds: set[int] | None = None
                 d = r5.fold_delta(new, ref)
                 delta = fmt_delta(d["mean3"])
                 summary.setdefault(key, {})["delta"] = d
-            lines.append(f"| {label} | `{name}` | {n_seeds} | {cv[0]:.3f} ± {cv[1]:.3f} | "
-                         + " | ".join(f"{fm[m][0]:.3f} ± {fm[m][1]:.3f}"
-                                      for m in ("auc", "aupr", "f1_macro"))
-                         + f" | **{fm['mean3'][0]:.3f} ± {fm['mean3'][1]:.3f}** | "
-                         f"{pool['auc']:.3f} / {pool['aupr']:.3f} / {pool['f1_macro']:.3f} / "
-                         f"{pool['mean3']:.3f} | {delta} |")
+            lines.append(
+                f"| {label} | `{name}` | {n_seeds} | {cv[0]:.3f} ± {cv[1]:.3f} | "
+                + " | ".join(
+                    f"{fm[m][0]:.3f} ± {fm[m][1]:.3f}" for m in ("auc", "aupr", "f1_macro")
+                )
+                + f" | **{fm['mean3'][0]:.3f} ± {fm['mean3'][1]:.3f}** | "
+                f"{pool['auc']:.3f} / {pool['aupr']:.3f} / {pool['f1_macro']:.3f} / "
+                f"{pool['mean3']:.3f} | {delta} |"
+            )
             summary.setdefault(key, {})[name] = {"test": fm, "cv_mean3": cv, "pooled": pool}
     return lines, summary
 
@@ -263,32 +302,56 @@ def outer_table(bb: str, prefix: str = "ing", seeds: set[int] | None = None
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--final", default=None, help="ingestion run on the five outer folds")
-    ap.add_argument("--final-tag", default="ing",
-                    help="tag prefix of its runs (ing, or ing_lr0.1 for scaled learning rates)")
-    ap.add_argument("--seeds", nargs="+", type=int, default=None,
-                    help="outer folds: only these seeds on both sides (default all)")
+    ap.add_argument(
+        "--final-tag",
+        default="ing",
+        help="tag prefix of its runs (ing, or ing_lr0.1 for scaled learning rates)",
+    )
+    ap.add_argument(
+        "--seeds",
+        nargs="+",
+        type=int,
+        default=None,
+        help="outer folds: only these seeds on both sides (default all)",
+    )
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")  # the tables carry Greek deltas
-    md = ["# Tuning de ingesta y backbone (2026-11-22)", "",
-          "Protocolo v2. CV = CV representativa del pliegue 0 (702 sujetos AD/HC, 23 % AD); "
-          "test = test representativo (178 sujetos del pliegue 0; 880 en los 5 pliegues). "
-          "comp. = (AUROC + AUPR + F1-macro)/3. Δ = bootstrap pareado estratificado; "
-          "* = IC sin el 0.", ""]
+    md = [
+        "# Tuning de ingesta y backbone (2026-11-22)",
+        "",
+        "Protocolo v2. CV = CV representativa del pliegue 0 (702 sujetos AD/HC, 23 % AD); "
+        "test = test representativo (178 sujetos del pliegue 0; 880 en los 5 pliegues). "
+        "comp. = (AUROC + AUPR + F1-macro)/3. Δ = bootstrap pareado estratificado; "
+        "* = IC sin el 0.",
+        "",
+    ]
     summary: dict = {}
     if (RUNS / "ing_init_f0").is_dir():
         lines, summary["frozen"] = frozen_table()
         md += ["## 1. Inicio congelado (sin SSL) de cada ingesta, pliegue 0", "", *lines, ""]
     if (RUNS / "ing_f0").is_dir():
         lines, summary["screen"] = screen_table()
-        md += ["## 2. Los cuatro métodos SSL sobre cada ingesta, pliegue 0 (semilla 1)", "",
-               *lines, ""]
+        md += [
+            "## 2. Los cuatro métodos SSL sobre cada ingesta, pliegue 0 (semilla 1)",
+            "",
+            *lines,
+            "",
+        ]
     if args.final:
         seeds = set(args.seeds) if args.seeds else None
         lines, summary["outer"] = outer_table(args.final, args.final_tag, seeds)
-        which = ("semillas " + ", ".join(map(str, sorted(seeds)))) if seeds else "todas las semillas"
-        md += [f"## 3. `{args.final}` en los 5 pliegues externos ({which}, ambos lados)", "",
-               "Test agrupado = los 880 sujetos de test de los 5 pliegues juntos; Δ = media "
-               "sobre pliegues de la diferencia pareada en cada test.", "", *lines, ""]
+        which = (
+            ("semillas " + ", ".join(map(str, sorted(seeds)))) if seeds else "todas las semillas"
+        )
+        md += [
+            f"## 3. `{args.final}` en los 5 pliegues externos ({which}, ambos lados)",
+            "",
+            "Test agrupado = los 880 sujetos de test de los 5 pliegues juntos; Δ = media "
+            "sobre pliegues de la diferencia pareada en cada test.",
+            "",
+            *lines,
+            "",
+        ]
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "REPORT.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     (OUT / "summary.json").write_text(json.dumps(summary, indent=1, default=float) + "\n")

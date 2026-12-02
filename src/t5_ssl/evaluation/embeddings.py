@@ -1,7 +1,7 @@
 """Subject embeddings of a frozen encoder: one vector per subject, the mean over its sessions.
 
 Every probe of the workbench sees one vector per subject: the encoder embeds the clean
-central cube (``t5_ssl.data.roi3d.ROIEval3D``) of each session and the vectors of one
+central cube (``t5_ssl.data.views3d.ROIEval3D``) of each session and the vectors of one
 subject are averaged. Only unambiguous AD/HC subjects (``dm.subject_labels``) are kept,
 so SSL-only subjects (manifest ``labeled=0``) never reach a probe through these functions.
 
@@ -37,8 +37,7 @@ def train_val_embeddings(backbone: torch.nn.Module, dm: Any, transform: Any) -> 
     return _per_subject(features, lambda s: int(dm.subject_labels[s] == "AD"))
 
 
-def split_embeddings(backbone: torch.nn.Module, dm: Any, transform: Any, split: str
-                     ) -> Embeddings:
+def split_embeddings(backbone: torch.nn.Module, dm: Any, transform: Any, split: str) -> Embeddings:
     """Mean embedding per unambiguous AD/HC subject of one split (every session)."""
     features: dict[str, list[np.ndarray]] = defaultdict(list)
     _embed_into(features, backbone, _labeled(dm.eval_dataset(split, transform), dm), 32)
@@ -48,6 +47,7 @@ def split_embeddings(backbone: torch.nn.Module, dm: Any, transform: Any, split: 
 def external_embeddings(encoder: torch.nn.Module, external: dict, clean: Any) -> Embeddings:
     """Mean embedding per subject of an external set (t5_ssl.data.roi3d.load_external)."""
     from t5_ssl.data.roi3d import ROI3DDataset
+
     features: dict[str, list[np.ndarray]] = defaultdict(list)
     _embed_into(features, encoder, ROI3DDataset(external["records"], external["cubes"], clean), 32)
     return _per_subject(features, lambda s: external["labels"][s])
@@ -55,27 +55,36 @@ def external_embeddings(encoder: torch.nn.Module, external: dict, clean: Any) ->
 
 def concat_splits(*splits: tuple) -> tuple:
     """Join (x, y, subjects) splits; subjects stay sorted within each part."""
-    return (np.concatenate([s[0] for s in splits]), np.concatenate([s[1] for s in splits]),
-            [subject for s in splits for subject in s[2]])
+    return (
+        np.concatenate([s[0] for s in splits]),
+        np.concatenate([s[1] for s in splits]),
+        [subject for s in splits for subject in s[2]],
+    )
 
 
 # ---------------------------------------------------------------- helpers
 def _labeled(dataset: Any, dm: Any) -> Any:
     """Keep the sessions of ``dataset`` whose subject is an unambiguous AD/HC subject of ``dm``."""
     from torch.utils.data import Subset
-    eligible = [i for i, (record, _) in enumerate(dataset.indices)
-                if dataset.records[record]["subject"] in dm.subject_labels]
+
+    eligible = [
+        i
+        for i, (record, _) in enumerate(dataset.indices)
+        if dataset.records[record]["subject"] in dm.subject_labels
+    ]
     return Subset(dataset, eligible)
 
 
-def _embed_into(features: dict[str, list[np.ndarray]], encoder: torch.nn.Module, dataset: Any,
-                batch_size: int) -> None:
+def _embed_into(
+    features: dict[str, list[np.ndarray]], encoder: torch.nn.Module, dataset: Any, batch_size: int
+) -> None:
     """Append the embedding of every item of ``dataset`` to its subject's list, in order.
 
     The batch sizes (64 for train+val, 32 otherwise) are the ones the campaigns used.
     """
     import torch
     from torch.utils.data import DataLoader
+
     device = "cuda" if torch.cuda.is_available() else "cpu"
     encoder = encoder.to(device).eval()
     with torch.inference_mode():
@@ -85,8 +94,10 @@ def _embed_into(features: dict[str, list[np.ndarray]], encoder: torch.nn.Module,
                 features[subject].append(vector)
 
 
-def _per_subject(features: dict[str, list[np.ndarray]], label: Callable[[str], int]
-                 ) -> Embeddings:
+def _per_subject(features: dict[str, list[np.ndarray]], label: Callable[[str], int]) -> Embeddings:
     subjects = sorted(features)
-    return (np.stack([np.mean(features[s], axis=0) for s in subjects]),
-            np.array([label(s) for s in subjects]), subjects)
+    return (
+        np.stack([np.mean(features[s], axis=0) for s in subjects]),
+        np.array([label(s) for s in subjects]),
+        subjects,
+    )

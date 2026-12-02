@@ -18,7 +18,7 @@ from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from t5_ssl.data.augmentations import EvalTransform
+from t5_ssl.data.views2d import EvalTransform
 from t5_ssl.train import train
 
 METHOD_GROUPS = {

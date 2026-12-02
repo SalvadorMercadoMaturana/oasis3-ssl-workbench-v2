@@ -29,7 +29,7 @@ import numpy as np
 from plot_experiments import epoch_series
 from sklearn.metrics import log_loss
 
-from t5_ssl.data.oasis3_lmdb_datamodule import clinical_rows
+from t5_ssl.data.clinical import clinical_rows
 from t5_ssl.data.paths import DEFAULT_CSV
 
 ROOT = Path(__file__).resolve().parents[2]

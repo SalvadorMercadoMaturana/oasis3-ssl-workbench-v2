@@ -45,6 +45,24 @@ Varias funciones de estos scripts se movieron al paquete porque el pipeline actu
 | `analyze_ssl3d_encoders.py`, `analyze_byol_sensitivity.py` | Qué hace el SSL a la representación; qué augmentación domina BYOL. | `campaign_ssl3d_v2/` |
 | `analyze_byol_fix.py` | Identidad y sensibilidad a augmentaciones en el screen del arreglo de BYOL (ya con `train.py`). | `campaign_ssl3d_runpod/screen30/ANALYSIS.md` |
 
+## Reportes de las campañas de octubre en GPU (protocolo v1), archivados el 2026-11-25
+
+Estaban en `scripts/5_reports/`. Se movieron juntos porque sólo se importan entre sí, y
+`plot_ssl3d_runpod.py` reexporta el estilo común que ahora vive en `t5_ssl.reporting`, así
+que `import plot_ssl3d_runpod as base; base.style(ax)` sigue funcionando.
+
+| Script | Qué hace | Resultados (en `campaign_ssl3d_runpod/`) |
+|---|---|---|
+| `plot_ssl3d_runpod.py` | Figuras de `final50/` y `screen30/` (métricas, colapso de BYOL, curvas). | `figures/` |
+| `report_aug_recipes3d.py` | 19 recetas de vistas × 3 métodos; dropout de BYOL. | `augs20/`, `dropout20/` |
+| `report_roi3d.py` | Tamaño y número de regiones (32³, 48³, 64³, multi3). | `roi50/` |
+| `plot_champions.py` | Mejor receta + mejor ROI por método. | `champions50/`, `split361_30/` |
+| `plot_byol_diagnosis.py`, `report_byol_tuning.py`, `plot_byol_gn.py`, `plot_byol_pair.py` | Por qué subía la pérdida de validación de BYOL; tuning GroupNorm; BN congelada. | `byol_diag30/`, `byol_tune30/`, `byol_fbn30/` |
+| `build_report_split361.py`, `build_report_metodologia.py`, `plot_architectures_split361.py`, `plot_split_balance.py`, `analyze_latent_split361.py`, `plot_latent_split361.py` | Split 361/63/84 y su espacio latente. | `docs/informe_split361.pdf`, `docs/informe_metodologia_split361.pdf` |
+| `report_split361_100.py` | Campeones a 100 épocas vs supervisado vs sin SSL. | `split361_100/` |
+| `report_bb50.py` | Mismo backbone para los tres métodos; test 1:6; split emparejado por edad. | `bb50/` |
+| `report_deploy.py`, `plot_tsne_deploy.py` | Primer split de despliegue y `deploy/ad_mri_v1`. | `deploy/runs/REPORT.md` |
+
 ## Roto
 
 `report_atrophy.py` (campaña `campaign_ssl3d_runpod/atrophy/`, abortada) ya no funcionaba

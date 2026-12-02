@@ -52,8 +52,9 @@ def mean_pairwise_cosine_similarity(embeddings: np.ndarray) -> float:
     return off_diag_sum / (n * (n - 1))
 
 
-def ad_hc_centroid_distance(embeddings: np.ndarray, subjects: list[str],
-                            groups: dict[str, str]) -> float:
+def ad_hc_centroid_distance(
+    embeddings: np.ndarray, subjects: list[str], groups: dict[str, str]
+) -> float:
     """Return the Euclidean distance between the AD and HC mean embedding centroids.
 
     A sampler that rebalances AD/HC per batch should let both centroids move
@@ -86,9 +87,12 @@ def positive_vs_random_similarity(z1: torch.Tensor, z2: torch.Tensor) -> dict[st
         random_sim = (a * b.roll(shifts=shift, dims=0)).sum(-1)
     return {
         "positive_similarity": float(positive.mean().item()),
-        "random_similarity": float(random_sim.mean().item()) if random_sim.numel() else float("nan"),
+        "random_similarity": float(random_sim.mean().item())
+        if random_sim.numel()
+        else float("nan"),
         "similarity_gap": float((positive.mean() - random_sim.mean()).item())
-        if random_sim.numel() else float("nan"),
+        if random_sim.numel()
+        else float("nan"),
     }
 
 
@@ -117,8 +121,9 @@ def retrieval_accuracy(embeddings: np.ndarray, group_ids: list[str]) -> dict[str
     # eligible item in a group of size c has (c-1) same-group partners among the
     # other (n_total-1) candidates, averaged over eligible items (not groups).
     eligible_counts = counts[counts >= 2]
-    chance = float((eligible_counts * (eligible_counts - 1)).sum()
-                   / (max(n_total - 1, 1) * n_eligible))
+    chance = float(
+        (eligible_counts * (eligible_counts - 1)).sum() / (max(n_total - 1, 1) * n_eligible)
+    )
     return {
         "n_eligible": n_eligible,
         "top1_accuracy": float(correct[eligible].mean()),
@@ -141,8 +146,9 @@ def continuous_association(embeddings: np.ndarray, target: np.ndarray) -> float:
         return float("nan")
     n_splits = min(5, len(target))
     probe = make_pipeline(StandardScaler(), Ridge(alpha=10.0))
-    scores = cross_val_score(probe, embeddings, target, cv=KFold(n_splits, shuffle=True, random_state=0),
-                             scoring="r2")
+    scores = cross_val_score(
+        probe, embeddings, target, cv=KFold(n_splits, shuffle=True, random_state=0), scoring="r2"
+    )
     return float(np.mean(scores))
 
 
@@ -159,8 +165,15 @@ def binary_association(embeddings: np.ndarray, target: np.ndarray) -> dict[str, 
     n_splits = min(5, int(np.bincount(target.astype(int)).min()))
     if n_splits < 2:
         return {"accuracy": float("nan"), "majority_baseline": float("nan")}
-    probe = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000, class_weight="balanced"))
-    scores = cross_val_score(probe, embeddings, target, cv=KFold(n_splits, shuffle=True, random_state=0),
-                             scoring="accuracy")
+    probe = make_pipeline(
+        StandardScaler(), LogisticRegression(max_iter=1000, class_weight="balanced")
+    )
+    scores = cross_val_score(
+        probe,
+        embeddings,
+        target,
+        cv=KFold(n_splits, shuffle=True, random_state=0),
+        scoring="accuracy",
+    )
     majority = max(np.mean(target == 0), np.mean(target == 1))
     return {"accuracy": float(np.mean(scores)), "majority_baseline": float(majority)}

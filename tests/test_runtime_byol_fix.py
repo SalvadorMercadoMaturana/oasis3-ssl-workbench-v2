@@ -15,7 +15,7 @@ from omegaconf import OmegaConf
 from torch import nn
 
 from t5_ssl import recipes
-from t5_ssl.data.roi3d import ROIView3DTransform, build_roi3d_transforms
+from t5_ssl.data.views3d import ROIView3DTransform, build_roi3d_transforms
 from t5_ssl.losses.byol import BYOLLoss
 from t5_ssl.losses.vicreg import VICRegLoss
 from t5_ssl.models.byol_module import BYOLLightningModule
@@ -31,8 +31,9 @@ class TinyEncoder(nn.Module):
 
     def __init__(self) -> None:
         super().__init__()
-        self.net = nn.Sequential(nn.Conv3d(2, 8, 3, padding=1), nn.BatchNorm3d(8), nn.ReLU(),
-                                 nn.AdaptiveAvgPool3d(1))
+        self.net = nn.Sequential(
+            nn.Conv3d(2, 8, 3, padding=1), nn.BatchNorm3d(8), nn.ReLU(), nn.AdaptiveAvgPool3d(1)
+        )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.net(x).flatten(1)
@@ -40,9 +41,15 @@ class TinyEncoder(nn.Module):
 
 def byol(**kwargs) -> BYOLLightningModule:
     return BYOLLightningModule(
-        backbone=TinyEncoder(), projector=MLPProjector(8, 16, 8, 2, use_bn=False),
-        predictor=MLPProjector(8, 16, 8, 2, use_bn=False), loss_fn=BYOLLoss(), max_epochs=4,
-        warmup_epochs=1, lr=1e-3, **kwargs)
+        backbone=TinyEncoder(),
+        projector=MLPProjector(8, 16, 8, 2, use_bn=False),
+        predictor=MLPProjector(8, 16, 8, 2, use_bn=False),
+        loss_fn=BYOLLoss(),
+        max_epochs=4,
+        warmup_epochs=1,
+        lr=1e-3,
+        **kwargs,
+    )
 
 
 # ---------------------------------------------------------------- views
@@ -51,8 +58,9 @@ def test_border_rotation_never_brings_in_black_corners():
     random.seed(0)
     zeros = ROIView3DTransform(size=32, side_range=(1.0, 1.0), degrees=10.0, lr_swap_p=0.0)
     random.seed(0)
-    border = ROIView3DTransform(size=32, side_range=(1.0, 1.0), degrees=10.0, lr_swap_p=0.0,
-                                rotation_padding="border")
+    border = ROIView3DTransform(
+        size=32, side_range=(1.0, 1.0), degrees=10.0, lr_swap_p=0.0, rotation_padding="border"
+    )
     random.seed(1)
     zero_view = zeros(cube)[0]
     random.seed(1)
@@ -64,8 +72,12 @@ def test_border_rotation_never_brings_in_black_corners():
 
 
 def test_rotation_padding_is_read_from_the_config():
-    cfg = OmegaConf.create({"data": {"roi_size": 32}, "augmentation": {
-        "affine_degrees": 10.0, "rotation_padding": "border"}})
+    cfg = OmegaConf.create(
+        {
+            "data": {"roi_size": 32},
+            "augmentation": {"affine_degrees": 10.0, "rotation_padding": "border"},
+        }
+    )
     assert build_roi3d_transforms(cfg)[0].rotation_padding == "border"
     cfg.augmentation.pop("rotation_padding")
     assert build_roi3d_transforms(cfg)[0].rotation_padding == "zeros"  # unchanged default
@@ -94,22 +106,26 @@ def test_ema_only_moves_after_an_optimizer_step():
             p.add_(1.0)
     before = [t.clone() for t in model.target_backbone.parameters()]
     model.on_train_batch_end(None, None, 0)  # accumulation batch: global_step unchanged
-    assert all(torch.equal(a, b) for a, b in zip(before, model.target_backbone.parameters(),
-                                                 strict=True))
+    assert all(
+        torch.equal(a, b) for a, b in zip(before, model.target_backbone.parameters(), strict=True)
+    )
     trainer.global_step = 1
     model.on_train_batch_end(None, None, 1)
     moved = list(model.target_backbone.parameters())
     assert not all(torch.equal(a, b) for a, b in zip(before, moved, strict=True))
     again = [t.clone() for t in moved]
     model.on_train_batch_end(None, None, 2)  # same step again: no second update
-    assert all(torch.equal(a, b) for a, b in zip(again, model.target_backbone.parameters(),
-                                                 strict=True))
+    assert all(
+        torch.equal(a, b) for a, b in zip(again, model.target_backbone.parameters(), strict=True)
+    )
 
 
 def test_fused_ema_matches_per_parameter_lerp():
     online, target = TinyEncoder(), TinyEncoder()
-    reference = [t.detach().clone().lerp_(s.detach(), 0.3) for s, t in
-                 zip(online.parameters(), target.parameters(), strict=True)]
+    reference = [
+        t.detach().clone().lerp_(s.detach(), 0.3)
+        for s, t in zip(online.parameters(), target.parameters(), strict=True)
+    ]
     BYOLLightningModule._ema_update([(online, target)], momentum=0.7)
     for ref, value in zip(reference, target.parameters(), strict=True):
         assert torch.allclose(ref, value)
@@ -165,12 +181,31 @@ def test_apply_runtime_is_a_noop_without_perf_node():
 def test_perf_monitor_summary_skips_the_first_epoch(tmp_path):
     monitor = runtime.PerfMonitor(tmp_path / "perf.json", extra={"compile_mode": None})
     monitor.epochs = [
-        {"epoch": 0, "seconds": 30.0, "train_seconds": 28.0, "samples": 16, "images": 32,
-         "images_per_second": 32 / 28},
-        {"epoch": 1, "seconds": 2.0, "train_seconds": 1.0, "samples": 16, "images": 32,
-         "images_per_second": 32.0},
-        {"epoch": 2, "seconds": 2.0, "train_seconds": 1.0, "samples": 16, "images": 32,
-         "images_per_second": 32.0}]
+        {
+            "epoch": 0,
+            "seconds": 30.0,
+            "train_seconds": 28.0,
+            "samples": 16,
+            "images": 32,
+            "images_per_second": 32 / 28,
+        },
+        {
+            "epoch": 1,
+            "seconds": 2.0,
+            "train_seconds": 1.0,
+            "samples": 16,
+            "images": 32,
+            "images_per_second": 32.0,
+        },
+        {
+            "epoch": 2,
+            "seconds": 2.0,
+            "train_seconds": 1.0,
+            "samples": 16,
+            "images": 32,
+            "images_per_second": 32.0,
+        },
+    ]
     summary = monitor.summary()
     assert summary["images_per_second"] == pytest.approx(32.0)
     assert summary["first_epoch_seconds"] == 30.0
@@ -184,8 +219,9 @@ def compose(overrides: list[str]):
         return hydra.compose(config_name="train", overrides=overrides)
 
 
-@pytest.mark.parametrize(("model", "variant"),
-                         [(m, v) for m, variants in recipes.VARIANTS.items() for v in variants])
+@pytest.mark.parametrize(
+    ("model", "variant"), [(m, v) for m, variants in recipes.VARIANTS.items() for v in variants]
+)
 def test_every_recipe_composes(model, variant):
     cfg = compose(recipes.overrides(model, variant, epochs=50, seed=2))
     assert cfg.trainer.max_epochs == 50 and cfg.optimizer.warmup_epochs == 10
@@ -218,7 +254,8 @@ def test_dedupe_keeps_the_last_value():
 # ---------------------------------------------------------------- round 2: dropout, recipes
 @pytest.mark.parametrize("recipe", sorted(recipes.AUG_RECIPES))
 def test_every_augmentation_recipe_builds_two_views(recipe):
-    from t5_ssl.data.roi3d import analysis_views  # finished views, GPU-deferred recipes too
+    from t5_ssl.data.views3d import analysis_views  # finished views, GPU-deferred recipes too
+
     cfg = OmegaConf.create({"data": {"roi_size": 32}, "augmentation": recipes.aug_spec(recipe)})
     transform = analysis_views(cfg)
     random.seed(0), torch.manual_seed(0)
@@ -228,7 +265,8 @@ def test_every_augmentation_recipe_builds_two_views(recipe):
 
 
 def test_centered_crop_of_eval_side_is_the_probe_cube():
-    from t5_ssl.data.roi3d import ROIEval3D
+    from t5_ssl.data.views3d import ROIEval3D
+
     cube = torch.rand(2, 38, 38, 38)
     cfg = OmegaConf.create({"data": {"roi_size": 32}, "augmentation": recipes.aug_spec("flip")})
     view = build_roi3d_transforms(cfg)[0]
@@ -238,9 +276,12 @@ def test_centered_crop_of_eval_side_is_the_probe_cube():
 
 def test_byol_target_projector_never_drops_units():
     model = BYOLLightningModule(
-        backbone=TinyEncoder(), projector=MLPProjector(8, 16, 8, 2, use_bn=False, dropout=0.3),
-        predictor=MLPProjector(8, 16, 8, 2, use_bn=False, dropout=0.3), loss_fn=BYOLLoss(),
-        max_epochs=2)
+        backbone=TinyEncoder(),
+        projector=MLPProjector(8, 16, 8, 2, use_bn=False, dropout=0.3),
+        predictor=MLPProjector(8, 16, 8, 2, use_bn=False, dropout=0.3),
+        loss_fn=BYOLLoss(),
+        max_epochs=2,
+    )
     online = [m.p for m in model.projector.modules() if isinstance(m, nn.Dropout)]
     target = [m.p for m in model.target_projector.modules() if isinstance(m, nn.Dropout)]
     assert online == [0.3] and target == [0.0]
@@ -256,7 +297,8 @@ def test_dropout_variants_compose():
 
 # ---------------------------------------------------------------- round 3: regions of interest
 def test_swap_hemispheres_swaps_each_pair():
-    from t5_ssl.data.roi3d import swap_hemispheres
+    from t5_ssl.data.views3d import swap_hemispheres
+
     two = torch.rand(2, 4, 4, 4)
     assert torch.equal(swap_hemispheres(two), two.flip(0))
     six = torch.arange(6.0).view(6, 1, 1, 1).expand(6, 2, 2, 2)
@@ -267,8 +309,9 @@ def test_swap_hemispheres_swaps_each_pair():
 @pytest.mark.parametrize("model", recipes.MODELS)
 def test_every_roi_composes(model, roi):
     backbone = "tri2d_cnx" if roi == "brain2d" else None  # whole-brain planes need a 2D encoder
-    cfg = compose(recipes.overrides(model, aug_recipe="noise", roi=roi, epochs=50,
-                                    backbone=backbone))
+    cfg = compose(
+        recipes.overrides(model, aug_recipe="noise", roi=roi, epochs=50, backbone=backbone)
+    )
     spec = recipes.ROIS[roi]
     assert cfg.data.roi_size == spec["size"] and cfg.data.channels == spec["channels"]
     assert cfg.model.backbone.in_channels == spec["channels"]
@@ -279,14 +322,17 @@ def test_every_roi_composes(model, roi):
 
 def test_vit3d_takes_larger_and_multichannel_rois():
     from t5_ssl.models.backbones.vit3d import ViT3DBackbone
-    vit = ViT3DBackbone(in_channels=6, image_size=48, patch_size=8, embed_dim=48, depth=1,
-                        num_heads=3)
+
+    vit = ViT3DBackbone(
+        in_channels=6, image_size=48, patch_size=8, embed_dim=48, depth=1, num_heads=3
+    )
     cls, patches = vit.forward_tokens(torch.rand(2, 6, 48, 48, 48))
     assert cls.shape == (2, 48) and patches.shape == (2, 216, 48)
 
 
 def test_gpu_elastic_deforms_only_training_batches():
     from t5_ssl.data.gpu_augment import elastic_deform
+
     x = torch.rand(2, 2, 16, 16, 16)
     assert torch.allclose(elastic_deform(x, max_displacement=0.0), x, atol=1e-5)
     moved = elastic_deform(x, max_displacement=1.5, generator=torch.Generator().manual_seed(0))
@@ -310,14 +356,19 @@ def test_elastic_gpu_recipe_composes():
 
 def test_collapse_scores_detect_collapse():
     from t5_ssl.callbacks.collapse_monitor import collapse_scores
+
     rng = np.random.default_rng(0)
     subjects = rng.normal(size=(40, 16))
-    healthy = collapse_scores(subjects, subjects + 0.05 * rng.normal(size=(40, 16)),
-                              subjects + 0.05 * rng.normal(size=(40, 16)))
+    healthy = collapse_scores(
+        subjects,
+        subjects + 0.05 * rng.normal(size=(40, 16)),
+        subjects + 0.05 * rng.normal(size=(40, 16)),
+    )
     assert healthy["between_over_within"] > 10 and healthy["view_matching_top1"] > 0.9
     line = np.outer(rng.normal(size=40), np.ones(16))
-    collapsed = collapse_scores(line, line + 2 * rng.normal(size=(40, 16)),
-                                line + 2 * rng.normal(size=(40, 16)))
+    collapsed = collapse_scores(
+        line, line + 2 * rng.normal(size=(40, 16)), line + 2 * rng.normal(size=(40, 16))
+    )
     assert collapsed["effective_rank"] < 1.5 and collapsed["between_over_within"] < 1
 
 
@@ -332,3 +383,15 @@ def test_frozen_backbone_bn_stays_in_eval_mode():
     assert model.projector.training and model.predictor.training
     cfg = compose(recipes.overrides("byol", "gn_dp0.3_dq0_wd0.01_fbn", aug_recipe="noise"))
     assert cfg.model.freeze_backbone_bn is True and cfg.optimizer.weight_decay == 0.01
+
+
+def test_bn_calibration_zero_keeps_the_starting_statistics(monkeypatch):
+    model = byol()
+    model.freeze_backbone_bn = True
+    calls = []
+    monkeypatch.setattr(model, "_calibrate_backbone_bn", lambda: calls.append(1))
+    model.on_train_start()
+    assert calls == [1]  # default: recalibrated on the training views
+    model.bn_calibration_batches = 0
+    model.on_train_start()
+    assert calls == [1] and not any(m.training for m in model._backbone_norms())

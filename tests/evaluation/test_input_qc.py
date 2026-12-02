@@ -32,10 +32,12 @@ def _fake_cache(root: Path, values: dict[str, float], studies: dict[str, str]) -
         writer.writerows({"idx": k, "study_name": v} for k, v in studies.items())
 
 
-def test_qc_range_is_oasis3_only_and_widened(tmp_path: Path,
-                                            monkeypatch: pytest.MonkeyPatch) -> None:
-    _fake_cache(tmp_path, {"a": 0.25, "b": 0.5, "c": 0.875},
-                {"a": "OASIS3", "b": " oasis3 ", "c": "ADNI"})
+def test_qc_range_is_oasis3_only_and_widened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_cache(
+        tmp_path, {"a": 0.25, "b": 0.5, "c": 0.875}, {"a": "OASIS3", "b": " oasis3 ", "c": "ADNI"}
+    )
     monkeypatch.setattr(input_qc, "ROOT", tmp_path)
     accepted = input_qc.qc_range("hippo_s32")
     assert accepted["oasis3_sessions"] == 2

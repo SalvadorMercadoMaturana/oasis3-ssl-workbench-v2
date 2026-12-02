@@ -14,6 +14,7 @@ def main(argv: list[str] | None = None) -> None:
     args = sys.argv[1:] if argv is None else argv
     if args and args[0] == "train":
         from t5_ssl.train import main as train_main
+
         sys.argv = [sys.argv[0], *args[1:]]
         train_main()
         return
@@ -40,7 +41,7 @@ def main(argv: list[str] | None = None) -> None:
         if source == "auto":
             source = "lmdb" if Path(parsed.lmdb_path, "data.mdb").is_file() else "nifti"
         if source == "lmdb":
-            from t5_ssl.data.oasis3_lmdb_datamodule import OASIS3LMDBDataModule
+            from t5_ssl.data.slices_lmdb import OASIS3LMDBDataModule
 
             dm = OASIS3LMDBDataModule(
                 csv_path=parsed.csv_path,
@@ -48,7 +49,7 @@ def main(argv: list[str] | None = None) -> None:
                 manifest_path=parsed.manifest_path,
             )
         else:
-            from t5_ssl.data.oasis3_datamodule import OASIS3DataModule
+            from t5_ssl.data.slices_nifti import OASIS3DataModule
 
             dm = OASIS3DataModule(csv_path=parsed.csv_path, image_root=parsed.image_root)
         dm.setup()

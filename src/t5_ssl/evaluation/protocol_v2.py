@@ -61,19 +61,31 @@ CSV = ROOT / "data/dementia/mni-dataset.csv"
 CS = (1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 0.1, 1.0)
 REPEATS, FOLDS = 5, 5
 AGE_CALIPER = 3.0
-THRESHOLD_METRICS = ("f1_macro", "f1_macro_05", "balanced_accuracy", "sensitivity",
-                     "specificity", "ppv", "npv", "mcc")
+THRESHOLD_METRICS = (
+    "f1_macro",
+    "f1_macro_05",
+    "balanced_accuracy",
+    "sensitivity",
+    "specificity",
+    "ppv",
+    "npv",
+    "mcc",
+)
 
 
 # ---------------------------------------------------------------- subjects
 def subject_labels(csv_path: Path = CSV) -> dict[str, int]:
     """Unambiguous OASIS3 AD/HC subjects (one group over all sessions), as the datamodule."""
-    from t5_ssl.data.oasis3_lmdb_datamodule import clinical_rows
+    from t5_ssl.data.clinical import clinical_rows
+
     groups: dict[str, set[str]] = defaultdict(set)
     for row in clinical_rows(csv_path):
         groups[row["subject"]].add(row["group"])
-    return {s: int(next(iter(g)) == "AD") for s, g in groups.items()
-            if len(g) == 1 and next(iter(g)) in ("AD", "HC")}
+    return {
+        s: int(next(iter(g)) == "AD")
+        for s, g in groups.items()
+        if len(g) == 1 and next(iter(g)) in ("AD", "HC")
+    }
 
 
 def pool_records(manifest: Path, csv_path: Path = CSV) -> list[dict[str, Any]]:
@@ -83,20 +95,30 @@ def pool_records(manifest: Path, csv_path: Path = CSV) -> list[dict[str, Any]]:
     with Path(manifest).open(encoding="utf-8") as stream:
         manifest_rows = list(csv.DictReader(stream))
     for row in manifest_rows:
-        if (row["split"] == "train" and row.get("labeled") == "0" and row.get("primary") == "1"
-                and row["subject"] in labels):
-            rows[row["subject"]] = {"subject": row["subject"], "idx": row["idx"],
-                                    "session": row["session"], "group": row["group"],
-                                    "label": labels[row["subject"]]}
+        if (
+            row["split"] == "train"
+            and row.get("labeled") == "0"
+            and row.get("primary") == "1"
+            and row["subject"] in labels
+        ):
+            rows[row["subject"]] = {
+                "subject": row["subject"],
+                "idx": row["idx"],
+                "session": row["session"],
+                "group": row["group"],
+                "label": labels[row["subject"]],
+            }
     return [rows[s] for s in sorted(rows)]
 
 
-def session_ages(manifest: Path, csv_path: Path = CSV, external: Path | None = None
-                 ) -> dict[str, float]:
+def session_ages(
+    manifest: Path, csv_path: Path = CSV, external: Path | None = None
+) -> dict[str, float]:
     """Age at the evaluated session: the primary session of every manifest subject."""
     with Path(csv_path).open(encoding="utf-8") as stream:
-        age = {r["idx"]: float(r["age"]) for r in csv.DictReader(stream)
-               if r["age"] not in ("", None)}
+        age = {
+            r["idx"]: float(r["age"]) for r in csv.DictReader(stream) if r["age"] not in ("", None)
+        }
     with Path(manifest).open(encoding="utf-8") as stream:
         manifest_rows = list(csv.DictReader(stream))
     out: dict[str, float] = {}
@@ -114,6 +136,7 @@ def session_ages(manifest: Path, csv_path: Path = CSV, external: Path | None = N
 def auc(y: np.ndarray, s: np.ndarray) -> float:
     """AUROC from average ranks (Mann-Whitney), as sklearn with ties."""
     from scipy.stats import rankdata
+
     ranks = rankdata(s)
     pos = y == 1
     n_pos, n_neg = pos.sum(), (~pos).sum()
@@ -129,8 +152,7 @@ def aupr(y: np.ndarray, s: np.ndarray) -> float:
     return float(np.sum(np.diff(np.r_[0, tp / max(1, yy.sum())]) * tp / (last + 1)))
 
 
-def auc_age(y: np.ndarray, s: np.ndarray, age: np.ndarray, caliper: float = AGE_CALIPER
-            ) -> float:
+def auc_age(y: np.ndarray, s: np.ndarray, age: np.ndarray, caliper: float = AGE_CALIPER) -> float:
     """AUROC over AD-HC pairs at most ``caliper`` years apart (beyond the age shortcut)."""
     pos, neg = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
     close = np.abs(age[pos][:, None] - age[neg][None, :]) <= caliper
@@ -149,12 +171,20 @@ def at_threshold(y: np.ndarray, s: np.ndarray, t: float) -> dict[str, float]:
     div = lambda a, b: a / b if b else 0.0  # noqa: E731
     f1_pos, f1_neg = div(2 * tp, 2 * tp + fp + fn), div(2 * tn, 2 * tn + fn + fp)
     mcc_den = np.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn))
-    return {"f1_macro": (f1_pos + f1_neg) / 2, "f1_ad": f1_pos,
-            "balanced_accuracy": (div(tp, tp + fn) + div(tn, tn + fp)) / 2,
-            "sensitivity": div(tp, tp + fn), "specificity": div(tn, tn + fp),
-            "ppv": div(tp, tp + fp), "npv": div(tn, tn + fn),
-            "mcc": float((tp * tn - fp * fn) / mcc_den) if mcc_den else 0.0,
-            "tp": tp, "fp": fp, "fn": fn, "tn": tn}
+    return {
+        "f1_macro": (f1_pos + f1_neg) / 2,
+        "f1_ad": f1_pos,
+        "balanced_accuracy": (div(tp, tp + fn) + div(tn, tn + fp)) / 2,
+        "sensitivity": div(tp, tp + fn),
+        "specificity": div(tn, tn + fp),
+        "ppv": div(tp, tp + fp),
+        "npv": div(tn, tn + fn),
+        "mcc": float((tp * tn - fp * fn) / mcc_den) if mcc_den else 0.0,
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "tn": tn,
+    }
 
 
 def best_f1_threshold(y: np.ndarray, s: np.ndarray) -> float:
@@ -173,8 +203,13 @@ def best_f1_threshold(y: np.ndarray, s: np.ndarray) -> float:
 
 def rank_metrics(y: np.ndarray, s: np.ndarray, age: np.ndarray | None = None) -> dict:
     """Threshold-free metrics: AUROC, AUPR and, given ages, ``auc_age``."""
-    out = {"n": len(y), "ad": int(y.sum()), "prevalence": float(y.mean()),
-           "auc": auc(y, s), "aupr": aupr(y, s)}
+    out = {
+        "n": len(y),
+        "ad": int(y.sum()),
+        "prevalence": float(y.mean()),
+        "auc": auc(y, s),
+        "aupr": aupr(y, s),
+    }
     if age is not None:
         out["auc_age"] = auc_age(y, s, age)
     return out
@@ -191,24 +226,33 @@ def held_out(y: np.ndarray, s: np.ndarray, t: float, age: np.ndarray | None = No
 
 
 # ---------------------------------------------------------------- folds and OOF metrics
-def fold_plan(y_lab: np.ndarray, y_pool: np.ndarray, repeats: int = REPEATS,
-              folds: int = FOLDS) -> np.ndarray:
+def fold_plan(
+    y_lab: np.ndarray, y_pool: np.ndarray, repeats: int = REPEATS, folds: int = FOLDS
+) -> np.ndarray:
     """Fold index of every labeled then pool subject, per repeat: ``(repeats, n_lab + n_pool)``."""
     from sklearn.model_selection import StratifiedKFold
+
     plan = np.zeros((repeats, len(y_lab) + len(y_pool)), dtype=int)
     for r in range(repeats):
-        for k, (_, te) in enumerate(StratifiedKFold(folds, shuffle=True, random_state=r)
-                                    .split(y_lab, y_lab)):
+        for k, (_, te) in enumerate(
+            StratifiedKFold(folds, shuffle=True, random_state=r).split(y_lab, y_lab)
+        ):
             plan[r, te] = k
         if len(y_pool):
-            for k, (_, te) in enumerate(StratifiedKFold(folds, shuffle=True, random_state=1000 + r)
-                                        .split(y_pool, y_pool)):
+            for k, (_, te) in enumerate(
+                StratifiedKFold(folds, shuffle=True, random_state=1000 + r).split(y_pool, y_pool)
+            ):
                 plan[r, len(y_lab) + te] = k
     return plan
 
 
-def oof_metrics(y: np.ndarray, oof: np.ndarray, plan: np.ndarray, mask: np.ndarray,
-                age: np.ndarray | None = None) -> dict:
+def oof_metrics(
+    y: np.ndarray,
+    oof: np.ndarray,
+    plan: np.ndarray,
+    mask: np.ndarray,
+    age: np.ndarray | None = None,
+) -> dict:
     """Mean over repeats of the metrics of ``oof[:, mask]``; thresholds from the other folds."""
     per_repeat = []
     for r in range(oof.shape[0]):
@@ -236,9 +280,17 @@ def make_probe(cs: tuple[float, ...] = CS) -> Any:
     from sklearn.model_selection import StratifiedKFold
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import StandardScaler
-    return make_pipeline(StandardScaler(), LogisticRegressionCV(
-        Cs=list(cs), cv=StratifiedKFold(3, shuffle=True, random_state=0), scoring="neg_log_loss",
-        class_weight="balanced", max_iter=5000))
+
+    return make_pipeline(
+        StandardScaler(),
+        LogisticRegressionCV(
+            Cs=list(cs),
+            cv=StratifiedKFold(3, shuffle=True, random_state=0),
+            scoring="neg_log_loss",
+            class_weight="balanced",
+            max_iter=5000,
+        ),
+    )
 
 
 def chosen_c(probe: Any) -> float:
@@ -246,8 +298,9 @@ def chosen_c(probe: Any) -> float:
     return float(model.C_[0]) if hasattr(model, "C_") else float(model.C)
 
 
-def probe_oof(x_lab: np.ndarray, y_lab: np.ndarray, x_pool: np.ndarray, plan: np.ndarray
-              ) -> tuple[np.ndarray, list[float]]:
+def probe_oof(
+    x_lab: np.ndarray, y_lab: np.ndarray, x_pool: np.ndarray, plan: np.ndarray
+) -> tuple[np.ndarray, list[float]]:
     """Out-of-fold probe scores of labeled + pool subjects ``(repeats, n)``, and the chosen C."""
     x_all = np.concatenate([x_lab, x_pool]) if len(x_pool) else x_lab
     n_lab = len(y_lab)
@@ -265,22 +318,35 @@ def probe_oof(x_lab: np.ndarray, y_lab: np.ndarray, x_pool: np.ndarray, plan: np
     return oof, chosen
 
 
-def summarize(y_lab: np.ndarray, y_pool: np.ndarray, oof: np.ndarray, plan: np.ndarray,
-              age_all: np.ndarray | None) -> dict:
+def summarize(
+    y_lab: np.ndarray,
+    y_pool: np.ndarray,
+    oof: np.ndarray,
+    plan: np.ndarray,
+    age_all: np.ndarray | None,
+) -> dict:
     """``cv_rep`` (labeled + pool) and ``cv_matched`` (labeled only) from OOF scores."""
     y_all = np.concatenate([y_lab, y_pool])
     lab = np.zeros(len(y_all), bool)
-    lab[:len(y_lab)] = True
-    out = {"cv_rep": oof_metrics(y_all, oof, plan, np.ones(len(y_all), bool), age_all),
-           "cv_matched": oof_metrics(y_all, oof, plan, lab, age_all)}
+    lab[: len(y_lab)] = True
+    out = {
+        "cv_rep": oof_metrics(y_all, oof, plan, np.ones(len(y_all), bool), age_all),
+        "cv_matched": oof_metrics(y_all, oof, plan, lab, age_all),
+    }
     mean_oof = oof.mean(0)
     out["threshold_rep"] = best_f1_threshold(y_all, mean_oof)
-    out["threshold_matched"] = best_f1_threshold(y_lab, mean_oof[:len(y_lab)])
+    out["threshold_matched"] = best_f1_threshold(y_lab, mean_oof[: len(y_lab)])
     return out
 
 
-def evaluate(lab: tuple, pool: tuple, test: tuple, ages: dict[str, float],
-             extra: dict[str, tuple] | None = None, keep_scores: bool = True) -> dict:
+def evaluate(
+    lab: tuple,
+    pool: tuple,
+    test: tuple,
+    ages: dict[str, float],
+    extra: dict[str, tuple] | None = None,
+    keep_scores: bool = True,
+) -> dict:
     """Run the whole protocol on embeddings ``(x, y, subjects)``; return a JSON-able dict.
 
     ``extra`` maps a name to another held-out set (e.g. ADNI), scored by the test probe at
@@ -313,25 +379,41 @@ def evaluate(lab: tuple, pool: tuple, test: tuple, ages: dict[str, float],
         age_e = np.array([ages.get(s, np.nan) for s in s_e])
         out[name] = held_out(y_e, p_e, t_rep, age_e if np.isfinite(age_e).all() else None)
         if keep_scores:
-            out[name]["scores"] = {"subjects": list(map(str, s_e)), "y": y_e.tolist(),
-                                   "p": p_e.tolist()}
+            out[name]["scores"] = {
+                "subjects": list(map(str, s_e)),
+                "y": y_e.tolist(),
+                "p": p_e.tolist(),
+            }
     if keep_scores:
-        out["scores"] = {"cv_subjects": subjects, "cv_y": np.concatenate([y_lab, y_pool]).tolist(),
-                         "n_lab": len(y_lab), "cv_oof": oof.tolist(), "plan": plan.tolist(),
-                         "test_subjects": list(map(str, s_test)), "test_y": y_test.tolist(),
-                         "test_p": p_test.tolist()}
+        out["scores"] = {
+            "cv_subjects": subjects,
+            "cv_y": np.concatenate([y_lab, y_pool]).tolist(),
+            "n_lab": len(y_lab),
+            "cv_oof": oof.tolist(),
+            "plan": plan.tolist(),
+            "test_subjects": list(map(str, s_test)),
+            "test_y": y_test.tolist(),
+            "test_p": p_test.tolist(),
+        }
     return out
 
 
-def age_matched_subset(subjects: list[str], y: np.ndarray, ages: dict[str, float],
-                       per_ad: int = 2, caliper: float = 2.5) -> np.ndarray:
+def age_matched_subset(
+    subjects: list[str],
+    y: np.ndarray,
+    ages: dict[str, float],
+    per_ad: int = 2,
+    caliper: float = 2.5,
+) -> np.ndarray:
     """Return the indices of an age-matched subset: each AD with up to ``per_ad`` HC near in age."""
     ad = sorted((i for i in range(len(y)) if y[i] == 1), key=lambda i: -ages[subjects[i]])
     free = [i for i in range(len(y)) if y[i] == 0]
     keep = []
     for _ in range(per_ad):
         for i in ad:
-            best = min(free, key=lambda j: abs(ages[subjects[j]] - ages[subjects[i]]), default=None)
+            best = min(
+                free, key=lambda j: abs(ages[subjects[j]] - ages[subjects[i]]), default=None
+            )
             if best is not None and abs(ages[subjects[best]] - ages[subjects[i]]) <= caliper:
                 keep += [i, best]
                 free.remove(best)
@@ -356,8 +438,11 @@ def load_runs(runs: Path, tag: str, name: str) -> list[dict]:
         result = run / "result.json"
         full = json.loads(result.read_text(encoding="utf-8")) if result.is_file() else {}
         path = run / "protocol_v2.json"
-        doc = (json.loads(path.read_text(encoding="utf-8")) if path.is_file()
-               else full.get("protocol_v2"))
+        doc = (
+            json.loads(path.read_text(encoding="utf-8"))
+            if path.is_file()
+            else full.get("protocol_v2")
+        )
         if doc is None:
             continue
         for key in ("training_metrics", "collapse", "identity", "seed"):
@@ -372,7 +457,10 @@ def ensemble(docs: list[dict], ages: dict[str, float]) -> dict:
     sc = [d["scores"] for d in docs]
     first = sc[0]
     for s in sc[1:]:
-        if s["cv_subjects"] != first["cv_subjects"] or s["test_subjects"] != first["test_subjects"]:
+        if (
+            s["cv_subjects"] != first["cv_subjects"]
+            or s["test_subjects"] != first["test_subjects"]
+        ):
             raise ValueError("seeds scored different subjects")
     reps = min(len(s["cv_oof"]) for s in sc)
     oof = np.mean([np.asarray(s["cv_oof"])[:reps] for s in sc], axis=0)
@@ -386,8 +474,9 @@ def ensemble(docs: list[dict], ages: dict[str, float]) -> dict:
     age_test = np.array([ages[s] for s in first["test_subjects"]])
     out["test"] = held_out(y_test, p_test, out["threshold_rep"], age_test)
     matched = age_matched_subset(first["test_subjects"], y_test, ages)
-    out["test_agem"] = held_out(y_test[matched], p_test[matched], out["threshold_rep"],
-                                age_test[matched])
+    out["test_agem"] = held_out(
+        y_test[matched], p_test[matched], out["threshold_rep"], age_test[matched]
+    )
     out["_cv"] = (y, oof.mean(0), n_lab)
     out["_test"] = (y_test, p_test)
     return out
@@ -395,8 +484,15 @@ def ensemble(docs: list[dict], ages: dict[str, float]) -> dict:
 
 # ---------------------------------------------------------------- pseudo-tests (CV vs test)
 # Moved from scripts/4_evaluate/analyze_cv_vs_test.py (also used by report_outer5.py).
-def pseudo_tests(y: np.ndarray, s: np.ndarray, age: np.ndarray, n_ad: int, n_hc: int,
-                 draws: int = 2000, seed: int = 0) -> np.ndarray:
+def pseudo_tests(
+    y: np.ndarray,
+    s: np.ndarray,
+    age: np.ndarray,
+    n_ad: int,
+    n_hc: int,
+    draws: int = 2000,
+    seed: int = 0,
+) -> np.ndarray:
     """AUROC of ``draws`` pseudo-tests (age tertile within class), without replacement."""
     rng = np.random.default_rng(seed)
     idx = {}

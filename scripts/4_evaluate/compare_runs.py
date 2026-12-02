@@ -68,31 +68,46 @@ def main() -> None:
     test_labels = np.array([p["AD"] for p in first["test"]["test_predictions"]])
     for name, docs in groups.items():
         for d in docs:
-            if d["subjects"] != first["subjects"] or \
-                    [p["subject"] for p in d["test"]["test_predictions"]] != test_subjects:
+            if (
+                d["subjects"] != first["subjects"]
+                or [p["subject"] for p in d["test"]["test_predictions"]] != test_subjects
+            ):
                 raise RuntimeError(f"{name} was scored on different subjects")
     rng = np.random.default_rng(42)
 
     def draws(lab: np.ndarray) -> list[np.ndarray]:
         pos, neg = np.flatnonzero(lab == 1), np.flatnonzero(lab == 0)
-        return [np.concatenate((rng.choice(pos, len(pos)), rng.choice(neg, len(neg))))
-                for _ in range(args.draws)]
+        return [
+            np.concatenate((rng.choice(pos, len(pos)), rng.choice(neg, len(neg))))
+            for _ in range(args.draws)
+        ]
 
     boots = {"cv": (draws(labels), labels), "test": (draws(test_labels), test_labels)}
-    scores = {"cv": lambda d: np.asarray(d["cv"]["clean"]["oof_mean"]),
-              "test": lambda d: np.array([p["score"] for p in d["test"]["test_predictions"]])}
-    summary = {name: {"n": len(docs),
-                      "cv": float(np.mean([mean3(d["cv"]["clean"]["metrics"]) for d in docs])),
-                      "test": float(np.mean([test3(d["test"]) for d in docs])),
-                      "rank": float(np.mean([d.get("effective_rank", np.nan) for d in docs]))}
-               for name, docs in sorted(groups.items())}
+    scores = {
+        "cv": lambda d: np.asarray(d["cv"]["clean"]["oof_mean"]),
+        "test": lambda d: np.array([p["score"] for p in d["test"]["test_predictions"]]),
+    }
+    summary = {
+        name: {
+            "n": len(docs),
+            "cv": float(np.mean([mean3(d["cv"]["clean"]["metrics"]) for d in docs])),
+            "test": float(np.mean([test3(d["test"]) for d in docs])),
+            "rank": float(np.mean([d.get("effective_rank", np.nan) for d in docs])),
+        }
+        for name, docs in sorted(groups.items())
+    }
     lines = ["| Grupo | n | CV media3 | Test media3 | Rango ef. |", "|---|---:|---:|---:|---:|"]
-    lines += [f"| `{k}` | {v['n']} | {v['cv']:.3f} | {v['test']:.3f} | {v['rank']:.1f} |"
-              for k, v in summary.items()]
+    lines += [
+        f"| `{k}` | {v['n']} | {v['cv']:.3f} | {v['test']:.3f} | {v['rank']:.1f} |"
+        for k, v in summary.items()
+    ]
     results = []
     if args.pair:
-        lines += ["", "| Comparación | Δ CV [IC 95 %] | P(Δ>0) | Δ test [IC 95 %] | P(Δ>0) |",
-                  "|---|---:|---:|---:|---:|"]
+        lines += [
+            "",
+            "| Comparación | Δ CV [IC 95 %] | P(Δ>0) | Δ test [IC 95 %] | P(Δ>0) |",
+            "|---|---:|---:|---:|---:|",
+        ]
     for a, b in args.pair:
         if a not in groups or b not in groups:
             print(f"skip {a} vs {b}: missing group", flush=True)
@@ -100,16 +115,26 @@ def main() -> None:
         row = {"a": a, "b": b}
         cells = []
         for split, (idx_list, lab) in boots.items():
-            def value(idx: np.ndarray, split: str = split, lab: np.ndarray = lab,
-                      a: str = a, b: str = b) -> float:
-                return sum(w * float(np.mean([fast_mean3(lab[idx], scores[split](d)[idx])
-                                              for d in groups[g]]))
-                           for w, g in ((1, a), (-1, b)))
+
+            def value(
+                idx: np.ndarray, split: str = split, lab: np.ndarray = lab, a: str = a, b: str = b
+            ) -> float:
+                return sum(
+                    w
+                    * float(
+                        np.mean([fast_mean3(lab[idx], scores[split](d)[idx]) for d in groups[g]])
+                    )
+                    for w, g in ((1, a), (-1, b))
+                )
+
             samples = np.array([value(idx) for idx in idx_list])
             point = summary[a][split] - summary[b][split]
             lo, hi = np.percentile(samples, [2.5, 97.5])
-            row[split] = {"delta": point, "ci": [float(lo), float(hi)],
-                          "p_positive": float(np.mean(samples > 0))}
+            row[split] = {
+                "delta": point,
+                "ci": [float(lo), float(hi)],
+                "p_positive": float(np.mean(samples > 0)),
+            }
             cells.append(f"{point:+.3f} [{lo:+.3f}, {hi:+.3f}] | {np.mean(samples > 0):.2f}")
         results.append(row)
         lines.append(f"| `{a}` − `{b}` | " + " | ".join(cells) + " |")
@@ -119,7 +144,8 @@ def main() -> None:
         Path(args.out).write_text(text, encoding="utf-8")
         Path(args.out).with_suffix(".json").write_text(
             json.dumps({"summary": summary, "comparisons": results}, indent=2) + "\n",
-            encoding="utf-8")
+            encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":

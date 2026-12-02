@@ -21,7 +21,9 @@ share one backbone:
 - ``sup``: the fully supervised baseline on the same backbone (train_supervised.py).
 
 Fold 0 is split_deploy; folds 1-4 are split_outer5/fold<k> (every AD/HC subject is test
-once over the five folds). Tags: ``ing_init_f<k>``, ``ing_f<k>``, ``ing_sup_f<k>``.
+once over the five folds); ``--split-dir campaign_ssl3d_runpod/split_qc`` reads
+``<dir>/fold<k>/manifest.csv`` instead (scripts/2_splits/make_split_qc.py). Tags:
+``ing_init_f<k>``, ``ing_f<k>``, ``ing_sup_f<k>`` (``--tag`` sets the prefix of all three).
 """
 
 from __future__ import annotations
@@ -42,9 +44,17 @@ METHODS = {
 PLANAR_VARIANT = {"pretext": "rot4_h2048"}
 
 
+SPLIT_DIR: str | None = None  # --split-dir
+
+
 def manifest(k: int) -> str:
-    return ("campaign_ssl3d_runpod/split_deploy/manifest.csv" if k == 0
-            else f"campaign_ssl3d_runpod/split_outer5/fold{k}/manifest.csv")
+    if SPLIT_DIR:
+        return f"{SPLIT_DIR.rstrip('/')}/fold{k}/manifest.csv"
+    return (
+        "campaign_ssl3d_runpod/split_deploy/manifest.csv"
+        if k == 0
+        else f"campaign_ssl3d_runpod/split_outer5/fold{k}/manifest.csv"
+    )
 
 
 def common(args: argparse.Namespace) -> str:
@@ -52,10 +62,13 @@ def common(args: argparse.Namespace) -> str:
 
 
 def init_lines(args: argparse.Namespace) -> list[str]:
-    return [f"init_{bb}_f{k} --model vicreg --backbone {bb} --roi {args.roi} --init-only "
-            f"--seed 1 --tag ing_init_f{k} {common(args)} {args.extra} "
-            f"--set data.manifest_path={manifest(k)}".replace("  ", " ")
-            for k in args.folds for bb in args.backbones]
+    return [
+        f"init_{bb}_f{k} --model vicreg --backbone {bb} --roi {args.roi} --init-only "
+        f"--seed 1 --tag {args.tag or 'ing'}_init_f{k} {common(args)} {args.extra} "
+        f"--set data.manifest_path={manifest(k)}".replace("  ", " ")
+        for k in args.folds
+        for bb in args.backbones
+    ]
 
 
 def ssl_lines(args: argparse.Namespace) -> list[str]:
@@ -68,25 +81,33 @@ def ssl_lines(args: argparse.Namespace) -> list[str]:
                     if args.roi == "brain2d":
                         variant = PLANAR_VARIANT.get(key, variant)
                     # --lr-scale: the same factor on every method's tuned learning rate
-                    scaled = (f" --set optimizer.lr={lr * args.lr_scale:g}"
-                              if args.lr_scale != 1 else "")
+                    scaled = (
+                        f" --set optimizer.lr={lr * args.lr_scale:g}" if args.lr_scale != 1 else ""
+                    )
                     lr_tag = f"_lr{args.lr_scale:g}" if args.lr_scale != 1 else ""
                     out.append(
                         f"{key}_{bb}{lr_tag}_f{k}_s{s} --model {model} --variant {variant} "
                         f"--aug-recipe {aug} --backbone {bb} --batch-size {batch} --roi {args.roi} "
                         f"--seed {s} --tag {args.tag or 'ing'}{lr_tag}_f{k} {common(args)} "
-                        f"{args.extra} --set data.manifest_path={manifest(k)}{scaled}"
-                        .replace("  ", " "))
+                        f"{args.extra} --set data.manifest_path={manifest(k)}{scaled}".replace(
+                            "  ", " "
+                        )
+                    )
     return out
 
 
 def sup_lines(args: argparse.Namespace) -> list[str]:
     # as the outer-fold supervised baseline (outer_f<k>_sup): geo views, 50 epochs at most
-    return [f"sup_{bb}_f{k}_s{s} script:scripts/3_train/train_supervised.py --model vicreg "
-            f"--aug-recipe geo --backbone {bb} --roi {args.roi} --epochs 50 --seed {s} "
-            f"--workers {args.workers} --out-root {args.out} --tag ing_sup_f{k} {args.extra} "
-            f"--set data.manifest_path={manifest(k)}".replace("  ", " ")
-            for s in args.seeds for k in args.folds for bb in args.backbones]
+    return [
+        f"sup_{bb}_f{k}_s{s} script:scripts/3_train/train_supervised.py --model vicreg "
+        f"--aug-recipe geo --backbone {bb} --roi {args.roi} --epochs 50 --seed {s} "
+        f"--workers {args.workers} --out-root {args.out} --tag {args.tag or 'ing'}_sup_f{k} "
+        f"{args.extra} "
+        f"--set data.manifest_path={manifest(k)}".replace("  ", " ")
+        for s in args.seeds
+        for k in args.folds
+        for bb in args.backbones
+    ]
 
 
 def main() -> None:
@@ -97,15 +118,27 @@ def main() -> None:
     ap.add_argument("--seeds", nargs="+", type=int, default=[1])
     ap.add_argument("--methods", nargs="+", default=list(METHODS), choices=list(METHODS))
     ap.add_argument("--roi", default="32")
-    ap.add_argument("--tag", default=None, help="ssl tag prefix (default ing)")
-    ap.add_argument("--lr-scale", type=float, default=1.0,
-                    help="ssl: factor on every method's learning rate (tag ing_lr<f>_f<k>)")
+    ap.add_argument("--tag", default=None, help="tag prefix (default ing)")
+    ap.add_argument(
+        "--split-dir",
+        default=None,
+        help="read <dir>/fold<k>/manifest.csv instead of split_deploy/split_outer5",
+    )
+    ap.add_argument(
+        "--lr-scale",
+        type=float,
+        default=1.0,
+        help="ssl: factor on every method's learning rate (tag ing_lr<f>_f<k>)",
+    )
     ap.add_argument("--epochs", type=int, default=50, help="training epochs of every line")
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--extra", default="", help="more train.py arguments for every line")
     args = ap.parse_args()
+    global SPLIT_DIR
+    SPLIT_DIR = args.split_dir
     from t5_ssl import recipes
+
     unknown = [b for b in args.backbones if b not in recipes.BACKBONES]
     if unknown:
         ap.error(f"unknown backbones {unknown}")

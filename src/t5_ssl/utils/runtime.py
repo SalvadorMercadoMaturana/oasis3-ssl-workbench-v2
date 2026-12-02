@@ -52,12 +52,14 @@ def perf_settings(cfg: Any) -> dict[str, Any]:
     settings = dict(PROFILE_DEFAULTS)
     if node:
         from omegaconf import OmegaConf
+
         settings.update(OmegaConf.to_container(node, resolve=True))
     return settings
 
 
-def configure_backends(tf32: bool = True, matmul_precision: str | None = "high",
-                       cudnn_benchmark: bool = True) -> dict[str, Any]:
+def configure_backends(
+    tf32: bool = True, matmul_precision: str | None = "high", cudnn_benchmark: bool = True
+) -> dict[str, Any]:
     """Enable TF32 and cuDNN autotuning (fixed input shapes) when CUDA is present."""
     if matmul_precision:
         torch.set_float32_matmul_precision(matmul_precision)
@@ -65,8 +67,11 @@ def configure_backends(tf32: bool = True, matmul_precision: str | None = "high",
         torch.backends.cuda.matmul.allow_tf32 = tf32
         torch.backends.cudnn.allow_tf32 = tf32
         torch.backends.cudnn.benchmark = cudnn_benchmark
-    return {"tf32": tf32 and torch.cuda.is_available(), "matmul_precision": matmul_precision,
-            "cudnn_benchmark": cudnn_benchmark and torch.cuda.is_available()}
+    return {
+        "tf32": tf32 and torch.cuda.is_available(),
+        "matmul_precision": matmul_precision,
+        "cudnn_benchmark": cudnn_benchmark and torch.cuda.is_available(),
+    }
 
 
 def resolve_precision(requested: str | int | None, accelerator: str | None = "auto") -> str:
@@ -98,15 +103,19 @@ def autocast_dtype(precision: str) -> torch.dtype | None:
 
 def is_convolutional(module: nn.Module) -> bool:
     return any(isinstance(m, nn.Conv3d | nn.Conv2d) for m in module.modules()) and not hasattr(
-        module, "forward_tokens")
+        module, "forward_tokens"
+    )
 
 
 # ---------------------------------------------------------------- compile
 def _encoders(model: nn.Module) -> list[tuple[str, nn.Module, bool]]:
     """(attribute, module, trains with gradients) for every encoder of an SSL module."""
     found = []
-    for name, trains in (("backbone", True), ("target_backbone", False),
-                         ("teacher_backbone", False)):
+    for name, trains in (
+        ("backbone", True),
+        ("target_backbone", False),
+        ("teacher_backbone", False),
+    ):
         module = getattr(model, name, None)
         if isinstance(module, nn.Module):
             found.append((name, module, trains))
@@ -118,8 +127,9 @@ def _entry_point(module: nn.Module) -> str:
     return "forward_tokens" if hasattr(module, "forward_tokens") else "forward"
 
 
-def _probe_compile(module: nn.Module, method: str, mode: str, example: torch.Tensor,
-                   trains: bool, precision: str) -> None:
+def _probe_compile(
+    module: nn.Module, method: str, mode: str, example: torch.Tensor, trains: bool, precision: str
+) -> None:
     """Compile and run forward (+ backward) on a copy, so failures never touch the run."""
     probe = copy.deepcopy(module).to(example.device)
     probe.train(True)
@@ -127,13 +137,19 @@ def _probe_compile(module: nn.Module, method: str, mode: str, example: torch.Ten
         probe.requires_grad_(False)
     fn = torch.compile(getattr(probe, method), mode=mode, dynamic=False)
     dtype = autocast_dtype(precision)
-    autocast = (torch.autocast(device_type=example.device.type, dtype=dtype) if dtype
-                else contextlib.nullcontext())
+    autocast = (
+        torch.autocast(device_type=example.device.type, dtype=dtype)
+        if dtype
+        else contextlib.nullcontext()
+    )
     grad = torch.enable_grad() if trains else torch.no_grad()
     with autocast, grad:
         out = fn(example)
-    tensors = [t for t in (out if isinstance(out, tuple | list) else (out,))
-               if isinstance(t, torch.Tensor)]
+    tensors = [
+        t
+        for t in (out if isinstance(out, tuple | list) else (out,))
+        if isinstance(t, torch.Tensor)
+    ]
     if trains:
         sum(t.float().sum() for t in tensors).backward()
     if example.is_cuda:
@@ -141,8 +157,9 @@ def _probe_compile(module: nn.Module, method: str, mode: str, example: torch.Ten
     del probe, fn, out, tensors
 
 
-def compile_encoders(model: nn.Module, modes: list[str], example: torch.Tensor | None,
-                     precision: str = "32-true") -> str | None:
+def compile_encoders(
+    model: nn.Module, modes: list[str], example: torch.Tensor | None, precision: str = "32-true"
+) -> str | None:
     """Compile every encoder of ``model`` with the first mode of ``modes`` that works.
 
     Each mode is probed on a deep copy (forward + backward on ``example``); the
@@ -166,13 +183,20 @@ def compile_encoders(model: nn.Module, modes: list[str], example: torch.Tensor |
                     _probe_compile(module, _entry_point(module), mode, example, trains, precision)
             for _, module, _ in encoders:
                 method = _entry_point(module)
-                setattr(module, method, torch.compile(getattr(module, method), mode=mode,
-                                                      dynamic=False))
+                setattr(
+                    module,
+                    method,
+                    torch.compile(getattr(module, method), mode=mode, dynamic=False),
+                )
             logger.info("torch.compile mode=%s on %s", mode, [n for n, _, _ in encoders])
             return mode
         except Exception as exc:
-            logger.warning("torch.compile mode=%s failed (%s: %s); trying the next mode.",
-                           mode, type(exc).__name__, str(exc).splitlines()[0][:200])
+            logger.warning(
+                "torch.compile mode=%s failed (%s: %s); trying the next mode.",
+                mode,
+                type(exc).__name__,
+                str(exc).splitlines()[0][:200],
+            )
             with contextlib.suppress(Exception):
                 torch._dynamo.reset()
             uncompile(model)
@@ -201,18 +225,24 @@ def to_channels_last_3d(module: nn.Module) -> None:
             tensor.data = tensor.data.contiguous(memory_format=torch.channels_last_3d)
 
 
-def apply_runtime(cfg: Any, model: nn.Module, precision: str,
-                  example: torch.Tensor | None = None) -> dict[str, Any]:
+def apply_runtime(
+    cfg: Any, model: nn.Module, precision: str, example: torch.Tensor | None = None
+) -> dict[str, Any]:
     """Apply the ``perf`` settings of ``cfg`` to ``model``; return what was applied."""
     settings = perf_settings(cfg)
-    report: dict[str, Any] = {"profile": settings.get("name"), "precision": precision,
-                              "device": (torch.cuda.get_device_name(0)
-                                         if torch.cuda.is_available() else "cpu")}
+    report: dict[str, Any] = {
+        "profile": settings.get("name"),
+        "precision": precision,
+        "device": (torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"),
+    }
     if not settings["enabled"]:
         return report
     cuda = torch.cuda.is_available() and cfg.trainer.get("accelerator", "auto") != "cpu"
-    report.update(configure_backends(settings["tf32"], settings["matmul_precision"],
-                                     settings["cudnn_benchmark"]))
+    report.update(
+        configure_backends(
+            settings["tf32"], settings["matmul_precision"], settings["cudnn_benchmark"]
+        )
+    )
     if settings["fused_optimizer"] and cuda:
         model.fused_optimizer = True
     report["fused_optimizer"] = bool(getattr(model, "fused_optimizer", False))
@@ -223,15 +253,17 @@ def apply_runtime(cfg: Any, model: nn.Module, precision: str,
         # 2-D one by SSLLightningModule._to_input_memory_format.
         model.input_memory_format = torch.channels_last_3d
         if example is not None:
-            example = example.contiguous(memory_format=torch.channels_last_3d
-                                         if example.ndim == 5 else torch.channels_last)
+            example = example.contiguous(
+                memory_format=torch.channels_last_3d if example.ndim == 5 else torch.channels_last
+            )
     report["channels_last"] = channels_last
     report["compile_mode"] = None
     if settings["compile"] and cuda:
         if example is not None:
             example = example.cuda()
-        report["compile_mode"] = compile_encoders(model, list(settings["compile_modes"]),
-                                                  example, precision)
+        report["compile_mode"] = compile_encoders(
+            model, list(settings["compile_modes"]), example, precision
+        )
     return report
 
 
@@ -269,12 +301,21 @@ class PerfMonitor(L.Callback):
         self._train_end = 0.0
         self._images = self._samples = 0
 
-    def on_train_batch_end(self, trainer: L.Trainer, pl_module: L.LightningModule,
-                           outputs: Any, batch: Any, batch_idx: int) -> None:
+    def on_train_batch_end(
+        self,
+        trainer: L.Trainer,
+        pl_module: L.LightningModule,
+        outputs: Any,
+        batch: Any,
+        batch_idx: int,
+    ) -> None:
         images = batch.get("image") if isinstance(batch, dict) else None
         views = images if isinstance(images, list | tuple) else [images]
-        size = len(batch["subject"]) if isinstance(batch, dict) and "subject" in batch else (
-            int(views[0].shape[0]) if isinstance(views[0], torch.Tensor) else 0)
+        size = (
+            len(batch["subject"])
+            if isinstance(batch, dict) and "subject" in batch
+            else (int(views[0].shape[0]) if isinstance(views[0], torch.Tensor) else 0)
+        )
         self._samples += size
         self._images += size * len(views)
 
@@ -288,10 +329,16 @@ class PerfMonitor(L.Callback):
         _sync()
         end = time.perf_counter()
         train_seconds = (self._train_end or end) - self._epoch_start
-        self.epochs.append({"epoch": trainer.current_epoch, "seconds": end - self._epoch_start,
-                            "train_seconds": train_seconds, "samples": self._samples,
-                            "images": self._images,
-                            "images_per_second": self._images / max(train_seconds, 1e-9)})
+        self.epochs.append(
+            {
+                "epoch": trainer.current_epoch,
+                "seconds": end - self._epoch_start,
+                "train_seconds": train_seconds,
+                "samples": self._samples,
+                "images": self._images,
+                "images_per_second": self._images / max(train_seconds, 1e-9),
+            }
+        )
         self.write(trainer)
 
     def summary(self) -> dict[str, Any]:
@@ -302,15 +349,22 @@ class PerfMonitor(L.Callback):
                 first_epoch_seconds=self.epochs[0]["seconds"],
                 seconds_per_epoch=statistics.median(e["seconds"] for e in steady),
                 train_seconds_per_epoch=statistics.median(e["train_seconds"] for e in steady),
-                images_per_second=(sum(e["images"] for e in steady)
-                                   / max(sum(e["train_seconds"] for e in steady), 1e-9)),
-                samples_per_second=(sum(e["samples"] for e in steady)
-                                    / max(sum(e["train_seconds"] for e in steady), 1e-9)),
-                fit_seconds=time.perf_counter() - self._fit_start)
+                images_per_second=(
+                    sum(e["images"] for e in steady)
+                    / max(sum(e["train_seconds"] for e in steady), 1e-9)
+                ),
+                samples_per_second=(
+                    sum(e["samples"] for e in steady)
+                    / max(sum(e["train_seconds"] for e in steady), 1e-9)
+                ),
+                fit_seconds=time.perf_counter() - self._fit_start,
+            )
         if torch.cuda.is_available():
-            out.update(peak_vram_allocated_gb=torch.cuda.max_memory_allocated() / 2**30,
-                       peak_vram_reserved_gb=torch.cuda.max_memory_reserved() / 2**30,
-                       gpu=torch.cuda.get_device_name(0))
+            out.update(
+                peak_vram_allocated_gb=torch.cuda.max_memory_allocated() / 2**30,
+                peak_vram_reserved_gb=torch.cuda.max_memory_reserved() / 2**30,
+                gpu=torch.cuda.get_device_name(0),
+            )
         out["per_epoch"] = self.epochs
         return out
 
@@ -331,8 +385,9 @@ class StepTimer(L.Callback):
     the data-wait share, a hint that CPU augmentation is the bottleneck.
     """
 
-    def __init__(self, warmup: int, steps: int, out_path: str | Path,
-                 extra: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, warmup: int, steps: int, out_path: str | Path, extra: dict[str, Any] | None = None
+    ) -> None:
         self.warmup, self.steps = warmup, steps
         self.out_path, self.extra = Path(out_path), dict(extra or {})
         self._batches = 0
@@ -345,8 +400,9 @@ class StepTimer(L.Callback):
         if torch.cuda.is_available():
             torch.cuda.reset_peak_memory_stats()
 
-    def on_train_batch_start(self, trainer: L.Trainer, pl_module: L.LightningModule,
-                             batch: Any, batch_idx: int) -> None:
+    def on_train_batch_start(
+        self, trainer: L.Trainer, pl_module: L.LightningModule, batch: Any, batch_idx: int
+    ) -> None:
         now = time.perf_counter()
         if self._batches == self.warmup:
             _sync()
@@ -354,8 +410,14 @@ class StepTimer(L.Callback):
         elif self._batches > self.warmup and self._last_end:
             self._wait += now - self._last_end
 
-    def on_train_batch_end(self, trainer: L.Trainer, pl_module: L.LightningModule,
-                           outputs: Any, batch: Any, batch_idx: int) -> None:
+    def on_train_batch_end(
+        self,
+        trainer: L.Trainer,
+        pl_module: L.LightningModule,
+        outputs: Any,
+        batch: Any,
+        batch_idx: int,
+    ) -> None:
         self._batches += 1
         if self._batches <= self.warmup:
             return
@@ -366,14 +428,21 @@ class StepTimer(L.Callback):
         if self._batches == self.warmup + self.steps:
             _sync()
             seconds = time.perf_counter() - self._start
-            self.result = {**self.extra, "steps": self.steps, "warmup_steps": self.warmup,
-                           "seconds": seconds, "ms_per_step": 1000 * seconds / self.steps,
-                           "images_per_second": self._images / seconds,
-                           "data_wait_fraction": self._wait / seconds}
+            self.result = {
+                **self.extra,
+                "steps": self.steps,
+                "warmup_steps": self.warmup,
+                "seconds": seconds,
+                "ms_per_step": 1000 * seconds / self.steps,
+                "images_per_second": self._images / seconds,
+                "data_wait_fraction": self._wait / seconds,
+            }
             if torch.cuda.is_available():
-                self.result.update(peak_vram_allocated_gb=torch.cuda.max_memory_allocated() / 2**30,
-                                   peak_vram_reserved_gb=torch.cuda.max_memory_reserved() / 2**30,
-                                   gpu=torch.cuda.get_device_name(0))
+                self.result.update(
+                    peak_vram_allocated_gb=torch.cuda.max_memory_allocated() / 2**30,
+                    peak_vram_reserved_gb=torch.cuda.max_memory_reserved() / 2**30,
+                    gpu=torch.cuda.get_device_name(0),
+                )
             self.out_path.parent.mkdir(parents=True, exist_ok=True)
             self.out_path.write_text(json.dumps(self.result, indent=2) + "\n", encoding="utf-8")
             trainer.should_stop = True

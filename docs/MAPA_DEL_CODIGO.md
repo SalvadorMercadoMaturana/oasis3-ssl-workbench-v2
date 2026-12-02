@@ -12,7 +12,7 @@ oasis3-ssl-workbench/
 ├── src/t5_ssl/              el paquete (pip install -e .)
 │   ├── recipes.py           método/variante/vistas/backbone/ROI → overrides de Hydra (sin torch)
 │   ├── train.py             el pipeline de entrenamiento, en 9 pasos con nombre
-│   ├── data/                LMDB/NIfTI 2D, cubos ROI 3D (roi3d.py), augmentations, GPU augment
+│   ├── data/                un módulo por tema: clínico, splits, LMDB, normalización, cubos, vistas
 │   ├── models/              backbones 2D/3D, cabezas, un LightningModule por método
 │   ├── losses/              VICReg, BYOL, DINOv2, MAE
 │   ├── callbacks/           salud de la representación (2D) y monitor de colapso (3D)
@@ -27,6 +27,53 @@ oasis3-ssl-workbench/
 ├── tools/dataset_oasis3/    visualizadores y notebook del dataset (sin cambios)
 └── docs/                    PIPELINE.md, CAMPANAS.md, este mapa, informes LaTeX/PDF, historia/
 ```
+
+## Reorganización del 2026-12-02: `data/` y backbones por tema
+
+`src/t5_ssl/data/` tenía tres módulos que hacían de todo (`roi3d.py` cortaba los cubos, armaba
+las vistas y cargaba los datos; `normalize_volume` vivía en el datamodule de NIfTI y
+`select_rows` en el de LMDB). Ahora cada tema tiene su archivo, en el orden del pipeline. El
+mapa visual está en [`docs/mapa_repositorio.pdf`](mapa_repositorio.tex).
+
+| Qué | Antes | Ahora |
+|---|---|---|
+| CSV clínico: `clinical_rows`, `SINGLE_SESSION_STUDIES`, regex de sujetos, `session_day`, etiqueta AD/HC por sujeto | `oasis3_lmdb_datamodule.py`, `roi3d.py`, repetido en 3 datamodules | `data/clinical.py` (`subject_groups`, `diagnosis_labels`) |
+| Leer/validar un manifiesto (`select_rows`), split aleatorio por estrato | `oasis3_lmdb_datamodule.py` (y una copia en `oasis3_datamodule.py`) | `data/splits.py` (`select_rows`, `random_subject_split`) |
+| Piezas para *dibujar* splits: `allocate`, terciles, `stratified_draw`, `write` (manifest + `SPLIT.md`), `FIELDS`, `day`, `SUBJECT` | `scripts/2_splits/make_split_361_63_84.py` y `make_split_imbalanced.py`, importados por los otros scripts | `data/splits.py` (`allocate`, `tertile_strata`, `age_volume_strata`, `stratified_draw`, `write_split`, `MANIFEST_FIELDS`, `visit_day`, `OASIS_SUBJECT`) |
+| Abrir el LMDB y leer una sesión | repetido en cada módulo | `data/lmdb_store.py` (`open_lmdb`, `shared_lmdb`, `read_payload`) |
+| `normalize_volume`, `BRAIN_THRESHOLD`, medias/desv. de ImageNet | `oasis3_datamodule.py`, `roi3d.py`, `ingest.py` y `vit3d.py`; 3 copias en `scripts/1_data/` | `data/normalization.py` (sin torch: los scripts lo importan) |
+| Ingesta: `build_cache`, `build_region_cache`, `crop_cubes`, `REGIONS`, `extract_size`, `cube_start`, `LR_AXIS` | `roi3d.py` | `data/cubes.py` (+ `load_cube_cache`) |
+| Vistas 3D (augmentations) y entrada del probe: `ROIView3DTransform`, `ROIEval3D`, `swap_hemispheres`, `build_roi3d_transforms`, `probe_transform`, `finish_deferred_views` | `roi3d.py` | `data/views3d.py` |
+| Artefactos TorchIO (`build_torchio_transform`, bias field rápido) | `augmentations.py` | `data/torchio_artifacts.py` |
+| Vistas 2D (`SSLViewTransform`, `EvalTransform`, `DINOv2ViewTransform`, `DeterministicSSLViews`) | `augmentations.py` | `data/views2d.py` |
+| Dataset/datamodule de cortes 2D | `oasis3_lmdb_datamodule.py`, `oasis3_datamodule.py` | `data/slices_lmdb.py`, `data/slices_nifti.py` |
+| Dataset/datamodule de cubos, `load_external` | `roi3d.py` | `roi3d.py` (sólo eso) |
+| `ConvNeXt3DBackbone` | `models/backbones/resnet3d.py` (junto al ResNet 3D) | `models/backbones/convnext3d.py` |
+| Elección del encoder por `variant` | cadena de `if` en `build_encoder` | `models/backbones/factory.py`: una función por familia y la tabla `ENCODERS` |
+
+Además: todo `src/`, `tests/`, `scripts/` (salvo `legacy/`), `cloud/` y `train.py` pasaron por
+`ruff format` y `ruff check --fix` (orden de imports, imports sin usar); `pyproject.toml`
+excluye `scripts/legacy/` y `tools/dataset_oasis3/` (código del curso). `t5_ssl.data` ya no
+importa nada al cargarse (antes cargaba torch), por eso los módulos sin torch sirven en
+scripts livianos. Las claves de los `state_dict` no cambiaron: los checkpoints y `encoder.pt`
+viejos cargan igual.
+
+Verificación (código original vs. nuevo, CPU, semillas fijas, cada caso repetido para
+confirmar que es determinista):
+
+| Qué | Resultado |
+|---|---|
+| 71 huellas: `normalize_volume` en 3 volúmenes, `crop_cubes` (= caché), `clinical_rows`, `select_rows` (manifest y aleatorio), los dos datamodules 2D, `build_cache` y `build_region_cache` en un manifest chico, vistas de los 4 métodos y de las 22 recetas (también `analysis_views`), ítems de los datamodules (`32`, `multi3`, `split_simple40` con `probe_primary_only`), ADNI externo, vistas 2D, TorchIO 3D, deformación elástica GPU y 26 backbones (pesos, claves y salida) | idénticas bit a bit |
+| los 11 scripts de `scripts/2_splits/` (incluidos `split_simple40` y `split_qc`) | todos los archivos idénticos byte a byte |
+| 10 `train.py --dry-run` | idénticos (sólo cambia el número de línea de un traceback esperado) |
+| entrenamiento mínimo en CPU, código viejo vs. nuevo (`train.py --model byol --cpu --epochs 1`, 3 batches de 4, con los probes v1 y v2) | `metrics.csv` idéntico byte a byte; `result.json` igual salvo tiempos y la carpeta de salida (mismas métricas: CV v2 AUROC 0.869, test 0.835) |
+| `pytest` (todo `tests/`) | 1136 pasan, 1 omitido |
+
+Única diferencia de comportamiento, a propósito: `build_brats_hemi_cache.py`,
+`build_hemibrain_cache.py` y `qc_hippo_cubes.py` tenían su propia copia de
+`normalize_volume` que devolvía float64; ahora usan la del paquete (float32, como todo el
+resto). Cambia el redondeo en el orden de 1e-7 si se regeneran esos cachés o la tabla de QC;
+no afecta a ningún caché ni manifiesto usado por los resultados.
 
 ## Scripts: ruta vieja → ruta nueva
 
@@ -133,7 +180,7 @@ scripts viejos importan desde ahí (no hay dos copias de nada).
 | `epoch_metrics` | `run_ssl3d_v2.py` | `t5_ssl.evaluation.curves.epoch_metrics` |
 | `QC_MARGIN`, `qc_intensity` | `predict_ad.py` | `t5_ssl.evaluation.input_qc` |
 | `qc_range`, `cache_intensity` | `build_deploy_model.py` | `t5_ssl.evaluation.input_qc` |
-| `crop` (cortar los cubos de un MRI) | `extend_roi_caches.py` | `t5_ssl.data.roi3d.crop_cubes` |
+| `crop` (cortar los cubos de un MRI) | `extend_roi_caches.py` | `t5_ssl.data.cubes.crop_cubes` |
 
 Ojo con los dos `effective_rank`: el de `metrics` (el que reportan los probes, sobre los
 valores singulares) y el de `identity` (sobre la varianza, el de los análisis de colapso)
@@ -167,7 +214,7 @@ Módulos nuevos y dónde se enchufan a lo anterior. Ningún valor por defecto ca
 | Construcción del encoder (antes en `t5_ssl/train.py`) | `models/backbones/factory.py`: `build_backbone`, `build_encoder` | paso 4 de `t5_ssl.train`, `train.py --init-only`, scripts de evaluación y despliegue |
 | Forma de pasar la ROI al encoder (normalización, hemisferios, remuestreo, cortes 2D) | `models/backbones/ingest.py` (`IngestBackbone`) | `model.backbone.ingest`, nombres `cnx3d_*`, `cnx2d_*`... de `recipes.BACKBONES` |
 | MedicalNet (ResNet 3D con preentrenamiento médico) | `models/backbones/medicalnet.py` | `mednet*` |
-| ConvNeXt con pesos ImageNet-22k (checkpoints originales renombrados a torchvision) | `models/backbones/convnext_weights.py`; `ConvNeXt3DBackbone(pretrained="in22k")` en `resnet3d.py` | `convnext_tiny_in22k`, `convnext_tiny_in22k_ft1k` |
+| ConvNeXt con pesos ImageNet-22k (checkpoints originales renombrados a torchvision) | `models/backbones/convnext_weights.py`; `ConvNeXt3DBackbone(pretrained="in22k")` en `convnext3d.py` | `convnext_tiny_in22k`, `convnext_tiny_in22k_ft1k` |
 | Cerebro completo en 3 planos (descartado) | `data/brain2d.py` (cache, planos, vistas), `models/backbones/triplane.py`, `configs/data/oasis3_brain2d.yaml`, `recipes.ROIS["brain2d"]` | `--roi brain2d --backbone tri2d_*`; `CACHE_SOURCES` de `t5_ssl.train`; `roi3d.probe_transform` |
 | Otra entrada del probe sobre el mismo encoder | `evaluation/run_scoring.py`: `score_probe_input`, `score_tta` (`evaluation/tta.py`, `++eval_tta_shift`), `score_multislice` (`++eval_slice_offsets`) | `result.json` → `main.tta`, `main.multislice` |
 | Evaluación del encoder cada N épocas durante el entrenamiento | `callbacks/periodic_probe.py` (`PeriodicProbe`) | `train.py --probe-every N` → `probe_epoch<NNN>.json` |
@@ -176,6 +223,38 @@ Módulos nuevos y dónde se enchufan a lo anterior. Ningún valor por defecto ca
 
 Pruebas: `tests/models/test_ingest.py`, `tests/models/test_convnext_weights.py`,
 `tests/callbacks/test_periodic_probe.py`, `tests/data/test_brain2d.py`, `tests/evaluation/test_tta.py`.
+
+## Lo que se agregó después: ¿el SSL aporta? (2026-11-24/25)
+
+Tampoco cambia ningún valor por defecto: `make_split_deploy.py` sin `--test-ad` reproduce
+`split_deploy` byte a byte, y un manifiesto sin filas de otros estudios se lee igual que antes.
+
+| Qué | Dónde | Se usa desde |
+|---|---|---|
+| Cerebro completo como par de cubos (un hemisferio por canal; peor que el hipocampo) | `scripts/1_data/build_hemibrain_cache.py`, `recipes.ROIS["hemibrain48"]` | `--roi hemibrain48` |
+| Scans de ADNI, BRAINLAT y LIFESPAN como datos SSL sin etiqueta | `data/clinical.py`: `SINGLE_SESSION_STUDIES`, `clinical_rows`; `scripts/2_splits/make_split_extra_ssl.py` | `campaign_ssl3d_runpod/split_extra_ssl/fold<k>/` |
+| BraTS 2020 cerebro entero, 4 secuencias × 2 hemisferios = 8 canales (campaña SSL de gliomas) | `scripts/1_data/build_brats_hemi_cache.py`, `recipes.ROIS["brats_hemi48"]`, `SINGLE_SESSION_STUDIES` (`BRATS`), `scripts/2_splits/make_split_brats.py`; evaluación `campaign_ssl3d_runpod/brats_ssl/eval_brats.py` | `--roi brats_hemi48`, `campaign_ssl3d_runpod/brats_ssl/` |
+| El split simple con un test más grande (misma prevalencia y diseño) | `scripts/2_splits/make_split_deploy.py --test-ad N` (41 por defecto = `split_deploy`) | `split_test40` (`--test-ad 81`, test 351) |
+| Figuras explicativas y de las corridas de 200 épocas | `scripts/5_reports/plot_cube_inflation.py`, `plot_cube_faces.py`, `plot_epochs200.py`, `plot_tsne_methods.py` | `campaign_ssl3d_runpod/figures/` |
+| Prueba final: los 4 métodos a 200 épocas en tres splits (simple, test 40 %, 5 tests unidos) | `scripts/5_reports/report_epochs200_splits.py` | `campaign_ssl3d_runpod/epochs200/final/` |
+| Comparación gruesa con el informe EL7006 (2025): F1-macro en barras, t-SNE y curvas de entrenamiento a 200 épocas junto a sus figuras | `scripts/5_reports/plot_el7006_compare.py --pdf <informe>` | `campaign_ssl3d_runpod/epochs200/final/el7006/` |
+
+## Reorganización de los reportes (2026-11-25)
+
+`scripts/5_reports/plot_ssl3d_runpod.py` dibujaba las figuras de una campaña de octubre y a
+la vez era la biblioteca de estilo de 13 scripts. El estilo (paleta, ejes, `bar`, `load_dir`,
+`metric`, `series`) pasó al paquete: **`t5_ssl.reporting`** (prueba: `tests/test_reporting.py`).
+Los 18 reportes de las campañas de octubre (protocolo v1) pasaron a `scripts/legacy/`; sólo
+se importan entre sí, y `legacy/plot_ssl3d_runpod.py` reexporta el estilo, así que corren
+igual que antes. En `scripts/5_reports/` quedaron 16 scripts, todos del protocolo v2.
+
+| Ruta vieja | Ruta nueva |
+|---|---|
+| estilo de `5_reports/plot_ssl3d_runpod.py` | `src/t5_ssl/reporting.py` |
+| `5_reports/plot_ssl3d_runpod.py`, `report_aug_recipes3d.py`, `report_roi3d.py`, `plot_champions.py` | `scripts/legacy/` |
+| `5_reports/plot_byol_diagnosis.py`, `plot_byol_gn.py`, `plot_byol_pair.py`, `report_byol_tuning.py` | `scripts/legacy/` |
+| `5_reports/build_report_split361.py`, `build_report_metodologia.py`, `plot_architectures_split361.py`, `plot_split_balance.py`, `analyze_latent_split361.py`, `plot_latent_split361.py`, `report_split361_100.py` | `scripts/legacy/` |
+| `5_reports/report_bb50.py`, `report_deploy.py`, `plot_tsne_deploy.py` | `scripts/legacy/` |
 
 ## Cómo se verificó
 

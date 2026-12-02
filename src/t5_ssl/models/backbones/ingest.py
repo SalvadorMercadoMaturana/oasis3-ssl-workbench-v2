@@ -2,14 +2,17 @@
 
 Every method (VICReg, BYOL, DINOv2, rotation pretext), the frozen start (sin SSL), the
 supervised baseline and the probes call ``backbone(x)`` on ``(B, C, D, H, W)`` ROI
-volumes (``t5_ssl.data.roi3d``: 2 mm MNI cubes, channels ``[left, right mirrored]`` per
+volumes (``t5_ssl.data.cubes``: 2 mm MNI cubes, channels ``[left, right mirrored]`` per
 region). :class:`IngestBackbone` wraps one encoder and decides how those volumes are fed
 to it, so the views, losses and probes stay unchanged:
 
 - ``norm``: ``none`` (the [0, 1] cache intensities, as every campaign so far),
   ``imagenet`` (the ImageNet statistics the pretrained weights expect; per RGB channel
   for 2D encoders, their grey mean for 3D ones) or ``zscore`` (each channel of each
-  sample standardized over its voxels, as MedicalNet was trained).
+  sample standardized over its voxels, as MedicalNet was trained) or ``mean`` (each channel
+  of each sample divided by its mean, as SFCN was trained). ``gain`` multiplies the result
+  (SFCN divided whole 182x218x182 MNI boxes by their mean; a hippocampal cube's mean is
+  3.6 times that box's, so ``mean`` with gain 3.6 restores the scale SFCN saw).
 - ``groups``: input channels per encoder pass. ``0`` = all channels in one pass (the
   2-channel hemisphere pair, as before). ``1`` = every hemisphere (and every region of a
   multi-region cache) is its own 1-channel volume through the shared encoder; ``2`` = one
@@ -40,11 +43,10 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from t5_ssl.data.normalization import IMAGENET_MEAN, IMAGENET_STD
 from t5_ssl.models.backbones.base import BaseBackbone
 
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-IMAGENET_STD = (0.229, 0.224, 0.225)
-NORMS = ("none", "imagenet", "zscore")
+NORMS = ("none", "imagenet", "zscore", "mean")
 REDUCES = ("concat", "mean")
 SLICE_REDUCES = ("mean", "meanmax")
 # Slices per encoder call without gradients (probe embeddings: 64 sessions x 2 hemispheres x
@@ -63,11 +65,23 @@ def encoder_in_channels(spec: dict[str, Any], in_channels: int, two_d: bool) -> 
 class IngestBackbone(BaseBackbone):
     """``(B, C, D, H, W)`` ROI volumes -> ``(B, out_dim)`` through one wrapped encoder."""
 
-    def __init__(self, encoder: nn.Module, in_channels: int, *, two_d: bool = False,
-                 norm: str = "none", groups: int = 0, reduce: str = "concat",
-                 scale: float = 1.0, axes: tuple[int, ...] | list[int] = (1,),
-                 context: int = 3, stride: int = 1, slice_reduce: str = "mean",
-                 chunk: int = 0) -> None:
+    def __init__(
+        self,
+        encoder: nn.Module,
+        in_channels: int,
+        *,
+        two_d: bool = False,
+        norm: str = "none",
+        groups: int = 0,
+        reduce: str = "concat",
+        scale: float = 1.0,
+        axes: tuple[int, ...] | list[int] = (1,),
+        context: int = 3,
+        stride: int = 1,
+        slice_reduce: str = "mean",
+        chunk: int = 0,
+        gain: float = 1.0,
+    ) -> None:
         super().__init__()
         if norm not in NORMS:
             raise ValueError(f"ingest norm must be one of {NORMS}, got {norm!r}")
@@ -90,6 +104,7 @@ class IngestBackbone(BaseBackbone):
         self.scale, self.axes, self.context = float(scale), axes, int(context)
         self.stride, self.slice_reduce = max(1, int(stride)), slice_reduce
         self.chunk = max(0, int(chunk))
+        self.gain = float(gain)
         self.passes = self.in_channels // groups if groups else 1
         width = int(encoder.out_dim) * (2 if two_d and slice_reduce == "meanmax" else 1)
         self._out_dim = width * (self.passes if reduce == "concat" else 1)
@@ -105,11 +120,18 @@ class IngestBackbone(BaseBackbone):
         return self._out_dim
 
     def _standardize(self, x: torch.Tensor) -> torch.Tensor:
+        x = self._normalized(x)
+        return x * self.gain if self.gain != 1.0 else x
+
+    def _normalized(self, x: torch.Tensor) -> torch.Tensor:
         if self.norm == "zscore":
             dims = tuple(range(2, x.ndim))
             mean = x.mean(dim=dims, keepdim=True)
             std = x.std(dim=dims, keepdim=True).clamp_min(1e-4)
             return (x - mean) / std
+        if self.norm == "mean":
+            dims = tuple(range(2, x.ndim))
+            return x / x.mean(dim=dims, keepdim=True).clamp_min(1e-4)
         if self.norm == "imagenet":
             return (x - self.mean.to(x.dtype)) / self.std.to(x.dtype)
         return x
@@ -118,8 +140,9 @@ class IngestBackbone(BaseBackbone):
         """``(N, D, H, W)`` -> ``(N, S, 3, h, w)`` slices along ``axis`` (every ``stride``-th)."""
         v = volume.movedim(axis + 1, 1)
         n_slices = v.shape[1]
-        keep = torch.arange((n_slices - 1) % self.stride // 2, n_slices, self.stride,
-                            device=v.device)
+        keep = torch.arange(
+            (n_slices - 1) % self.stride // 2, n_slices, self.stride, device=v.device
+        )
         if self.context == 3:
             padded = torch.cat([v[:, :1], v, v[:, -1:]], dim=1)
             stack = torch.stack([padded[:, keep], padded[:, keep + 1], padded[:, keep + 2]], dim=2)
@@ -139,13 +162,19 @@ class IngestBackbone(BaseBackbone):
             n, s = stack.shape[:2]
             images = stack.reshape(n * s, *stack.shape[2:])
             if self.scale != 1:
-                images = F.interpolate(images, scale_factor=self.scale, mode="bilinear",
-                                       align_corners=False)
+                images = F.interpolate(
+                    images, scale_factor=self.scale, mode="bilinear", align_corners=False
+                )
             images = self._standardize(images).contiguous(memory_format=torch.channels_last)
             if self.chunk and self.training and torch.is_grad_enabled():
                 from torch.utils.checkpoint import checkpoint
-                out = torch.cat([checkpoint(self.encoder, part, use_reentrant=False)
-                                 for part in images.split(self.chunk)])
+
+                out = torch.cat(
+                    [
+                        checkpoint(self.encoder, part, use_reentrant=False)
+                        for part in images.split(self.chunk)
+                    ]
+                )
             elif not torch.is_grad_enabled():  # embeddings: bounded memory, same result
                 out = torch.cat([self.encoder(part) for part in images.split(EVAL_CHUNK)])
             else:
@@ -168,8 +197,9 @@ class IngestBackbone(BaseBackbone):
             h = self._embed_slices(x)
         else:
             if self.scale != 1:
-                x = F.interpolate(x, scale_factor=self.scale, mode="trilinear",
-                                  align_corners=False)
+                x = F.interpolate(
+                    x, scale_factor=self.scale, mode="trilinear", align_corners=False
+                )
             x = self._standardize(x)
             if x.is_cuda:
                 x = x.contiguous(memory_format=torch.channels_last_3d)
@@ -178,8 +208,17 @@ class IngestBackbone(BaseBackbone):
         return h.flatten(1) if self.reduce == "concat" else h.mean(dim=1)
 
     def __repr__(self) -> str:
-        slices = (f", axes={self.axes}, context={self.context}, stride={self.stride}, "
-                  f"slice_reduce={self.slice_reduce}") if self.two_d else ""
-        return (f"IngestBackbone(encoder={type(self.encoder).__name__}, norm={self.norm}, "
-                f"groups={self.groups}, reduce={self.reduce}, scale={self.scale}{slices}, "
-                f"out_dim={self.out_dim})")
+        slices = (
+            (
+                f", axes={self.axes}, context={self.context}, stride={self.stride}, "
+                f"slice_reduce={self.slice_reduce}"
+            )
+            if self.two_d
+            else ""
+        )
+        gain = f", gain={self.gain:g}" if self.gain != 1.0 else ""
+        return (
+            f"IngestBackbone(encoder={type(self.encoder).__name__}, norm={self.norm}{gain}, "
+            f"groups={self.groups}, reduce={self.reduce}, scale={self.scale}{slices}, "
+            f"out_dim={self.out_dim})"
+        )

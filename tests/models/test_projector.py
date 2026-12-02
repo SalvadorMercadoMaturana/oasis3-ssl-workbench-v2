@@ -17,7 +17,9 @@ def test_use_bn_true_defaults_to_batchnorm():
 def test_use_bn_false_defaults_to_no_norm():
     """Legacy `use_bn=False` must keep producing no normalization layer."""
     projector = MLPProjector(8, 16, 8, num_layers=2, use_bn=False)
-    assert not any(isinstance(m, nn.BatchNorm1d | nn.GroupNorm | nn.LayerNorm) for m in projector.net)
+    assert not any(
+        isinstance(m, nn.BatchNorm1d | nn.GroupNorm | nn.LayerNorm) for m in projector.net
+    )
 
 
 def test_norm_group_normalizes_each_sample_independently():
@@ -35,7 +37,9 @@ def test_norm_group_normalizes_each_sample_independently():
     single = torch.randn(1, 8)
     out_pair = projector(torch.cat([single, torch.randn(1, 8)]))
     # Changing the *other* sample in the batch must not change this sample's output.
-    assert torch.allclose(out_pair[0], projector(torch.cat([single, torch.randn(1, 8)]))[0], atol=1e-5)
+    assert torch.allclose(
+        out_pair[0], projector(torch.cat([single, torch.randn(1, 8)]))[0], atol=1e-5
+    )
     assert out_batch.shape == (4, 8)
     assert torch.isfinite(out_batch).all()
 
@@ -51,7 +55,9 @@ def test_norm_layer_works_on_batch_size_one():
 def test_norm_overrides_use_bn_when_given():
     """An explicit `norm` should take precedence over the legacy `use_bn` flag."""
     projector = MLPProjector(8, 16, 8, num_layers=2, use_bn=True, norm="none")
-    assert not any(isinstance(m, nn.BatchNorm1d | nn.GroupNorm | nn.LayerNorm) for m in projector.net)
+    assert not any(
+        isinstance(m, nn.BatchNorm1d | nn.GroupNorm | nn.LayerNorm) for m in projector.net
+    )
 
 
 def test_norm_rejects_unknown_value():

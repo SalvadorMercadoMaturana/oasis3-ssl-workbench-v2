@@ -1,0 +1,372 @@
+% Póster A0 (horizontal) del proyecto T4: SSL en cubos 3D de hipocampo (OASIS-3) y su
+% aplicación a ADNI y BrainLat. Figuras: python scripts/5_reports/plot_poster_oasis.py
+% Compilar desde docs/:  latexmk -pdf poster_oasis.tex   (o pdflatex dos veces)
+\documentclass{article}
+\usepackage[paperwidth=118.9cm,paperheight=84.1cm,margin=0cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[sfdefault,lining]{FiraSans}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing,shapes.symbols,fit}
+\usepackage[most]{tcolorbox}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\graphicspath{{figures_poster/}}
+
+% ---------------------------------------------------------------- colores
+\definecolor{ink}{HTML}{1D2433}
+\definecolor{txt}{HTML}{22262C}
+\definecolor{muted}{HTML}{5F6B73}
+\definecolor{rulec}{HTML}{D5D8DD}
+\definecolor{soft}{HTML}{F3F1EA}
+\definecolor{hippo}{HTML}{EDA100}
+\definecolor{rot}{HTML}{EDA100}
+\definecolor{byol}{HTML}{EB6834}
+\definecolor{vicreg}{HTML}{2A78D6}
+\definecolor{dino}{HTML}{1BAF7A}
+\definecolor{ad}{HTML}{E34948}
+\definecolor{hc}{HTML}{6250D6}
+\definecolor{otherdx}{HTML}{C3C2B7}
+\definecolor{lcube}{HTML}{2A78D6}
+\definecolor{rcube}{HTML}{EB6834}
+\definecolor{sslonly}{HTML}{D8D2BF}
+\definecolor{trainc}{HTML}{3D5A80}
+\definecolor{valc}{HTML}{7D97B8}
+\definecolor{poolc}{HTML}{C9D5E3}
+\definecolor{testc}{HTML}{1D2433}
+
+% ---------------------------------------------------------------- tipografía
+% \spaceskip=0pt: los nodos TikZ con align fijan el espacio en em de la fuente inicial del nodo
+\newcommand{\fs}[2]{\fontsize{#1}{#2}\selectfont\spaceskip=0pt\xspaceskip=0pt\relax}
+\newcommand{\bodyf}{\fs{25}{33}}
+\newcommand{\smallf}{\fs{21}{27}}
+\newcommand{\tinyf}{\fs{18}{22}}
+\newcommand{\cub}[1]{#1\textsuperscript{3}}
+\newlength{\colw}\setlength{\colw}{36.9cm}
+\newlength{\colh}\setlength{\colh}{70.4cm}
+\newlength{\gutter}\setlength{\gutter}{2cm}
+
+\newcommand{\sect}[2]{%
+  \begin{tikzpicture}
+    \node[circle,fill=ink,text=white,minimum size=2.1cm,inner sep=0,font=\fs{34}{34}\bfseries] (n) {#1};
+    \node[anchor=west,font=\fs{40}{44}\bfseries,text=ink,inner sep=0] at ($(n.east)+(0.6,0)$) {#2};
+    \draw[rulec,line width=2pt] ($(n.south west)+(0,-0.4)$) -- ++({\colw-0.4cm},0);
+  \end{tikzpicture}\par\vspace{0.7cm}}
+\newcommand{\secgap}{\par\vspace{1.1cm plus 6cm}}
+\newcommand{\key}[1]{\par\vspace{0.5cm}%
+  \begin{tcolorbox}[enhanced,frame hidden,boxrule=0pt,colback=soft,arc=3mm,left=0.8cm,right=0.8cm,
+      top=0.4cm,bottom=0.4cm,borderline west={5mm}{0pt}{hippo},halign=flush left]
+    \smallf #1\end{tcolorbox}}
+\newcommand{\note}[1]{\par\vspace{0.35cm}{\tinyf\color{muted}#1\par}}
+
+\tikzset{
+  ar/.style={-{Stealth[length=5mm,width=4mm]},line width=1.8pt,color=muted},
+  enc/.style={draw=#1,fill=#1!16,line width=1.8pt,rounded corners=2mm,minimum width=2.1cm,
+    minimum height=1.7cm,font=\tinyf\bfseries,align=center,inner sep=0.1cm},
+  head/.style={draw=muted!70,fill=soft,line width=1.4pt,rounded corners=2mm,minimum width=2.1cm,
+    minimum height=1.7cm,font=\tinyf,align=center,inner sep=0.1cm},
+  lossn/.style={fill=#1,text=white,rounded corners=2mm,minimum height=2.2cm,font=\tinyf\bfseries,
+    align=center,inner xsep=0.35cm,text width=3.2cm},
+  thumb/.style={inner sep=0,draw=white,line width=0pt},
+}
+\newcommand{\vista}[2][2.3cm]{\includegraphics[width=#1]{#2.png}}
+
+% tarjeta de método SSL
+\newtcolorbox{mcard}[2]{enhanced,width=17.95cm,height=11.6cm,colback=white,colframe=#1,boxrule=1.6pt,
+  arc=3mm,left=0.5cm,right=0.5cm,top=0.35cm,bottom=0.35cm,title={#2},coltitle=white,colbacktitle=#1,
+  fonttitle=\fs{30}{34}\bfseries,toptitle=0.2cm,bottomtitle=0.2cm,valign=top}
+% tarjeta de respuesta
+\newtcolorbox{qcard}[3]{enhanced,equal height group=#3,colback=white,colframe=rulec,boxrule=1.6pt,arc=3mm,
+  left=0.6cm,right=0.6cm,top=0.45cm,bottom=0.45cm,halign=flush left,halign title=flush left,
+  title={\begin{tikzpicture}[baseline=-0.6ex]\node[fill=ink,text=white,rounded corners=1.5mm,
+    font=\fs{24}{24}\bfseries,inner sep=0.18cm] {#2};\end{tikzpicture}\ \ #1},
+  coltitle=ink,colbacktitle=soft,fonttitle=\fs{23}{28}\bfseries,toptitle=0.25cm,bottomtitle=0.25cm}
+\newcommand{\bignum}[2][ink]{{\fs{48}{52}\bfseries\color{#1}#2}}
+
+\begin{document}
+\color{txt}
+% ================================================================= cabecera
+\noindent\begin{tikzpicture}
+  \fill[ink] (0,0) rectangle (118.9,-9.4);
+  \fill[hippo] (0,-9.4) rectangle (118.9,-9.7);
+  \node[anchor=north west,text width=70cm,align=left,text=white,inner sep=0] at (2,-1.1) {%
+    {\fs{24}{28}\bfseries\color{hippo}EL7006 \,·\, PROYECTO T4 \,·\, REPRESENTACIONES AUTOSUPERVISADAS DE RM ESTRUCTURAL}\par
+    \vspace{0.45cm}{\fs{60}{66}\bfseries Aprendizaje autosupervisado en cubos 3D\\de hipocampo para detectar Alzheimer}\par
+    \vspace{0.5cm}{\fs{27}{32}Pre-entrenado sin etiquetas en OASIS-3 y aplicado tal cual a ADNI y BrainLat
+      \quad·\quad Salvador Mercado Maturana \quad·\quad guía: Jhon Intriago}};
+  \foreach \x/\n/\c/\l in {77/0.865/hippo/{AUROC test en OASIS-3\\(DINOv2, VICReg; ImageNet 0.830)},
+                           91/+0.05/hippo/{AUROC en BrainLat sin\\re-entrenar (vs ImageNet)},
+                           105/454/hippo/{sesiones sin etiquetas\\para el pre-entrenamiento}}{
+    \node[anchor=north west,inner sep=0,text=\c,font=\fs{84}{84}\bfseries] (k) at (\x,-1.6) {\n};
+    \node[anchor=north west,inner sep=0,text=white,text width=12.6cm,align=left,font=\fs{22}{27}]
+      at ($(k.south west)+(0.1,-0.5)$) {\l};
+    \draw[white!40!ink,line width=2pt] ({\x-1.2},-1.3) -- ({\x-1.2},-8.1);
+  }
+\end{tikzpicture}\par
+\vspace{1.2cm}
+% ================================================================= columnas
+\noindent\hspace{\gutter}%
+% ----------------------------------------------------------------- columna 1
+\begin{minipage}[t][\colh][s]{\colw}
+\sect{1}{Datos: cuatro cohortes de RM T1}
+\begin{tikzpicture}[font=\tinyf]
+  \def\u{0.0252}
+  \newcommand{\cseg}[6]{%
+    \fill[#4] ({8.2+#2*\u},{#1-0.72}) rectangle ({8.2+(#2+#3)*\u-0.07},{#1+0.72});
+    \node[text=#6,font=\tinyf\bfseries] at ({8.2+(#2+#3/2)*\u},#1) {#5};}
+  \newcommand{\cname}[3]{%
+    \node[anchor=south west,inner sep=0,font=\fs{24}{26}\bfseries] at (0,{#1+0.02}) {#2};
+    \node[anchor=north west,inner sep=0,font=\tinyf,text=muted] at (0,{#1-0.18}) {#3};}
+  \cname{0}{OASIS-3}{entrena y evalúa}
+  \cseg{0}{0}{200}{ad}{200 AD}{white}\cseg{0}{200}{674}{hc}{674 HC}{white}\cseg{0}{874}{101}{otherdx}{101}{txt}
+  \node[anchor=west,font=\smallf\bfseries] at ({8.4+975*\u},0) {975};
+  \cname{-2.3}{ADNI}{solo evaluación}
+  \cseg{-2.3}{0}{73}{ad}{73}{white}\cseg{-2.3}{73}{248}{hc}{248 HC}{white}\cseg{-2.3}{321}{173}{otherdx}{173 SCC}{txt}
+  \node[anchor=west,font=\smallf\bfseries] at ({8.4+494*\u},-2.3) {494};
+  \cname{-4.6}{BrainLat}{solo evaluación}
+  \cseg{-4.6}{0}{189}{ad}{189 AD}{white}\cseg{-4.6}{189}{109}{hc}{109 HC}{white}\cseg{-4.6}{298}{122}{otherdx}{122 FTD}{txt}
+  \node[anchor=west,font=\smallf\bfseries] at ({8.4+420*\u},-4.6) {420};
+  \cname{-6.9}{Lifespan}{espacio latente y centro}
+  \cseg{-6.9}{0}{294}{hc}{294 HC}{white}
+  \node[anchor=west,font=\smallf\bfseries] at ({8.4+294*\u},-6.9) {294};
+  % leyenda
+  \foreach \c/\l/\x in {ad/Alzheimer (AD)/18.6,hc/control (HC)/25.6,otherdx/otro dx/31.6}{
+    \fill[\c] (\x,-7.25) rectangle ++(0.7,0.7);
+    \node[anchor=west,font=\tinyf] at ({\x+0.8},-6.9) {\l};}
+\end{tikzpicture}
+\note{Sujetos tras QC de intensidad. T1 registradas a MNI a 2 mm (97\texttimes115\texttimes97 vóxeles), entregadas por el curso;
+  3\,511 sesiones en total. SCC: queja cognitiva subjetiva; FTD: demencia frontotemporal.}
+
+\secgap
+\sect{2}{Split de OASIS-3: 975 sujetos}
+\begin{tikzpicture}[font=\tinyf]
+  \def\s{0.0356}
+  \newcommand{\sseg}[5]{%
+    \fill[#3] ({#1*\s},0) rectangle ({(#1+#2)*\s-0.07},2.4);
+    \node[text=#4,font=\tinyf\bfseries,align=center] at ({(#1+#2/2)*\s},1.2) {#5};}
+  \sseg{0}{101}{sslonly}{txt}{solo SSL\\101}
+  \sseg{101}{180}{trainc}{white}{train\\90 AD + 90 HC}
+  \sseg{281}{60}{valc}{white}{val\\60}
+  \sseg{341}{284}{poolc}{txt}{pool\\284 HC}
+  \sseg{625}{350}{testc}{white}{test\\80 AD + 270 HC}
+  \draw[decorate,decoration={brace,amplitude=0.35cm},line width=2pt,color=hippo] (0,2.7) -- ({281*\s-0.07},2.7);
+  \node[anchor=south west,inner sep=0,font=\smallf] at (0,3.35)
+    {\textbf{\color{hippo!80!black}pre-entrenamiento SSL sin etiquetas:} 281 sujetos · 454 sesiones};
+  \draw[decorate,decoration={brace,amplitude=0.35cm,mirror},line width=2pt,color=trainc] ({101*\s},-0.3) -- ({625*\s-0.07},-0.3);
+  \node[anchor=north,text width=18.2cm,align=center,inner sep=0,font=\smallf] at ({363*\s},-1.0)
+    {\textbf{sonda logística}: validación cruzada 1:1, leída a prevalencia real sumando el pool};
+  \draw[decorate,decoration={brace,amplitude=0.35cm,mirror},line width=2pt,color=testc] ({625*\s},-0.3) -- ({975*\s-0.07},-0.3);
+  \node[anchor=north,text width=12.0cm,align=center,inner sep=0,font=\smallf] at ({800*\s},-1.0)
+    {\textbf{test}: 23\,\% AD, se mira una sola vez};
+\end{tikzpicture}
+\note{Test estratificado por edad \texttimes{} volumen hipocampal. Los AD son mayores (75.4\,\textpm\,7.5 vs 67.6\,\textpm\,9.4 años),
+  así que también medimos AUROC en pares de igual edad (\textpm\,3 años). Todo se elige en validación, nunca en test.}
+
+\secgap
+\sect{3}{Ingesta: de la RM al cubo de hipocampo}
+\begin{tikzpicture}[chev/.style={signal,signal to=east,signal from=west,fill=soft,minimum height=3.7cm,
+    minimum width=7.45cm,text width=5.3cm,align=center,font=\tinyf,inner xsep=0.15cm}]
+  \node[chev,signal from=nowhere] (a) at (0,0) {\textbf{RM T1 en MNI}\\2 mm, una por sesión};
+  \node[chev,anchor=west] (b) at ($(a.east)+(-0.25,0)$) {\textbf{Intensidad}\\percentil 1–99 \textrightarrow{} [0, 1]};
+  \node[chev,anchor=west] (c) at ($(b.east)+(-0.25,0)$) {\textbf{Centro fijo}\\del hipocampo, sin segmentar al sujeto};
+  \node[chev,anchor=west] (d) at ($(c.east)+(-0.25,0)$) {\textbf{Cubo \cub{38}}\\margen para recortes y giros};
+  \node[chev,anchor=west,fill=hippo!35] (e) at ($(d.east)+(-0.25,0)$) {\textbf{Entrada 2\texttimes\cub{32}}\\der. espejado = izq.};
+\end{tikzpicture}\par\vspace{0.5cm}
+\includegraphics[width=\linewidth]{cubos.pdf}
+\note{El centro es el centroide de las etiquetas de hipocampo promediado en train: la misma posición para todas las sesiones y
+  cohortes. Caja llena = cubo de \cub{32} (64 mm); punteada = margen de \cub{38}; ámbar = contorno del hipocampo.
+  ADNI y BrainLat pasan además un QC de intensidad (fuera quedan 45 AD de ADNI y 84 sujetos de BrainLat).}
+
+\secgap
+\sect{4}{Encoder: ConvNeXt-T 3D}
+\begin{tikzpicture}[font=\tinyf]
+  % bloque pseudo-3D: x, ancho, alto, profundidad, color, etiqueta abajo, etiqueta arriba
+  \newcommand{\blk}[7]{%
+    \fill[#5!25] (#1,{-#3/2}) rectangle ++(#2,#3);
+    \fill[#5!45] (#1,{#3/2}) -- ++(#4,{#4*0.55}) -- ++(#2,0) -- ++(-#4,{-#4*0.55}) -- cycle;
+    \fill[#5!60] ({#1+#2},{-#3/2}) -- ++(#4,{#4*0.55}) -- ++(0,#3) -- ++(-#4,{-#4*0.55}) -- cycle;
+    \draw[#5!80!black,line width=1.2pt] (#1,{-#3/2}) rectangle ++(#2,#3);
+    \node[anchor=north,font=\tinyf\bfseries,align=center] at ({#1+#2/2+#4/2},{-#3/2-0.35}) {#6};
+    \node[anchor=south,font=\tinyf,text=muted,align=center] at ({#1+#2/2+#4/2},{#3/2+#4*0.55+0.25}) {#7};}
+  \fill[lcube!35] (0,-2.6) rectangle ++(3.4,3.4); \draw[lcube,line width=2pt] (0,-2.6) rectangle ++(3.4,3.4);
+  \fill[rcube!35] (0.7,-1.9) rectangle ++(3.4,3.4); \draw[rcube,line width=2pt] (0.7,-1.9) rectangle ++(3.4,3.4);
+  \node[anchor=north,font=\tinyf\bfseries] at (2.05,-2.95) {2\texttimes\cub{32}};
+  \node[anchor=south,font=\tinyf,text=muted] at (2.05,2.0) {entrada};
+  \draw[ar] (4.4,0) -- (5.4,0);
+  \blk{5.7}{0.8}{3.4}{1.0}{ink}{96\texttimes\cub{8}}{stem + etapa 1}
+  \draw[ar] (7.7,0) -- (8.5,0);
+  \blk{8.8}{1.2}{2.4}{0.8}{ink}{192\texttimes\cub{4}}{etapa 2}
+  \draw[ar] (11.0,0) -- (11.8,0);
+  \blk{12.1}{1.7}{1.6}{0.6}{ink}{384\texttimes\cub{2}}{etapa 3}
+  \draw[ar] (14.6,0) -- (15.4,0);
+  \blk{15.7}{2.3}{0.9}{0.4}{ink}{768\texttimes\cub{1}}{etapa 4}
+  \draw[ar] (18.6,0) -- (19.6,0) node[midway,above,font=\tinyf,text=muted] {GAP};
+  \foreach \i in {0,...,9} \fill[hippo!80!black] (19.9,{-2.25+\i*0.45}) rectangle ++(0.42,0.38);
+  \node[anchor=north,font=\tinyf\bfseries] at (20.1,-2.45) {768-d};
+  \draw[ar,dashed] (20.6,0.6) -- (22.4,1.9);
+  \draw[ar] (20.6,-0.6) -- (22.4,-1.9);
+  \node[anchor=west,draw=muted!70,dashed,line width=1.4pt,rounded corners=2mm,fill=soft,text width=12.6cm,
+    font=\tinyf,inner sep=0.3cm] at (22.6,2.1) {\textbf{cabeza SSL} (proyector, predictor\ldots): solo para pre-entrenar, luego se descarta};
+  \node[anchor=west,draw=ink,line width=1.8pt,rounded corners=2mm,fill=hippo!25,text width=12.6cm,
+    font=\tinyf,inner sep=0.3cm] at (22.6,-2.1) {\textbf{sonda logística} sobre el encoder congelado \textrightarrow{} P(AD)};
+\end{tikzpicture}
+\note{31.3 M parámetros; pesos ImageNet-1k 2D inflados a 3D. Los 4 SSL, ImageNet sin SSL y el supervisado comparten esta red
+  y la misma sonda: solo cambian los pesos. MedicalNet (ResNet-10 3D médica) es la referencia externa.}
+\end{minipage}%
+\hspace{\gutter}%
+% ----------------------------------------------------------------- columna 2
+\begin{minipage}[t][\colh][s]{\colw}
+\sect{5}{Cuatro métodos SSL con las mismas vistas}
+\begin{tikzpicture}[font=\tinyf]
+  \node[thumb] (i0) at (0,0) {\vista[3.3cm]{vista_entrada}};
+  \node[anchor=north,font=\tinyf\bfseries] at (i0.south) {entrada};
+  \node[thumb] (i1) at (5.4,0) {\vista[3.3cm]{vista_1}};
+  \node[thumb] (i2) at (9.0,0) {\vista[3.3cm]{vista_2}};
+  \node[thumb] (i3) at (12.6,0) {\vista[3.3cm]{vista_3}};
+  \node[anchor=north,font=\tinyf] at (i1.south) {vista 1};
+  \node[anchor=north,font=\tinyf] at (i2.south) {vista 2};
+  \node[anchor=north,font=\tinyf] at (i3.south) {vista 3};
+  \draw[ar] (i0.east) -- (i1.west);
+  \node[anchor=north west,text width=15.6cm,font=\tinyf,inner sep=0] at (15.0,1.75) {%
+    \textbf{Aumentos de la receta geo\_photo} (corte sagital central):\par\vspace{0.2cm}
+    recorte aleatorio de 32–35 vóx. \textbullet{} rotación \textpm5° \textbullet{} intercambio izq./der.
+    \textbullet{} desenfoque \textbullet{} intensidad \texttimes0.9–1.1 \textbullet{} campo de sesgo de RM};
+\end{tikzpicture}\par\vspace{0.45cm}
+% --- tarjetas
+\begin{minipage}[t]{17.95cm}\begin{mcard}{rot}{Rotación \fs{22}{26}\mdseries(pretexto)}
+\centering
+\begin{tikzpicture}[node distance=0.5cm]
+  \node[thumb] (v1) {\vista{vista_1}};
+  \node[thumb,right=2.6cm of v1] (vr) {\vista{vista_rotada}};
+  \draw[ar] (v1) -- (vr) node[midway,above=0.05cm,font=\fs{16}{18},text=muted,align=center] {gira\\1 de 24};
+  \node[enc=rot,right=of vr] (f) {f};
+  \node[head,right=of f] (h) {MLP};
+  \node[lossn=rot,right=of h,text width=2.9cm] (L) {¿cuál giro?\\24 clases};
+  \draw[ar] (vr) -- (f); \draw[ar] (f) -- (h); \draw[ar] (h) -- (L);
+\end{tikzpicture}\par\vspace{0.5cm}
+\raggedright\smallf Adivinar cuál de las 24 rotaciones del cubo se aplicó; entropía cruzada.\par\vspace{0.3cm}
+{\tinyf\color{muted}batch 16 \textbullet{} lr \(10^{-4}\) \textbullet{} cabeza 768\textrightarrow2048\textrightarrow24}
+\end{mcard}\end{minipage}\hfill
+\begin{minipage}[t]{17.95cm}\begin{mcard}{byol}{BYOL}
+\centering
+\begin{tikzpicture}[node distance=0.5cm]
+  \node[thumb] (v1) {\vista[2.1cm]{vista_1}};
+  \node[thumb,below=0.4cm of v1] (v2) {\vista[2.1cm]{vista_2}};
+  \node[enc=byol,right=of v1] (f1) {f};
+  \node[head,right=of f1] (g1) {proy.};
+  \node[head,right=of g1] (q1) {pred.};
+  \node[enc=byol,right=of v2,dashed] (f2) {f\\[-2pt]\fs{15}{16}EMA};
+  \node[head,right=of f2,dashed] (g2) {proy.\\[-2pt]\fs{15}{16}EMA};
+  \node[lossn=byol,text width=2.9cm,anchor=west] (L) at ($(q1.east)!0.5!(q1.east|-g2.east)+(0.9,0)$) {2 \textminus{} 2\,cos};
+  \draw[ar] (v1) -- (f1); \draw[ar] (f1) -- (g1); \draw[ar] (g1) -- (q1); \draw[ar] (q1.east) -- (L.north west);
+  \draw[ar] (v2) -- (f2); \draw[ar] (f2) -- (g2); \draw[ar] (g2.east) -- (L.south west);
+\end{tikzpicture}\par\vspace{0.35cm}
+\raggedright\smallf La red online predice la proyección de una red objetivo (promedio EMA 0.996) vista desde otro recorte.\par\vspace{0.3cm}
+{\tinyf\color{muted}batch 16 \textbullet{} lr \(10^{-4}\) \textbullet{} proyector 4096\textrightarrow256}
+\end{mcard}\end{minipage}\par\vspace{0.8cm}
+\begin{minipage}[t]{17.95cm}\begin{mcard}{vicreg}{VICReg}
+\centering
+\begin{tikzpicture}[node distance=0.5cm]
+  \node[thumb] (v1) {\vista[2.1cm]{vista_1}};
+  \node[thumb,below=0.4cm of v1] (v2) {\vista[2.1cm]{vista_2}};
+  \node[enc=vicreg,right=of v1] (f1) {f};
+  \node[head,right=of f1,minimum width=2.6cm] (g1) {expansor};
+  \node[enc=vicreg,right=of v2] (f2) {f};
+  \node[head,right=of f2,minimum width=2.6cm] (g2) {expansor};
+  \draw[muted,line width=1.4pt,dashed] (f1) -- (f2) node[midway,right,font=\fs{15}{16},text=muted] {mismos pesos};
+  \node[lossn=vicreg,text width=4.3cm,anchor=west] (L) at ($(g1.east)!0.5!(g2.east)+(1.1,0)$) {invarianza\\+ varianza\\+ covarianza};
+  \draw[ar] (v1) -- (f1); \draw[ar] (f1) -- (g1); \draw[ar] (g1.east) -- (L.north west);
+  \draw[ar] (v2) -- (f2); \draw[ar] (f2) -- (g2); \draw[ar] (g2.east) -- (L.south west);
+\end{tikzpicture}\par\vspace{0.35cm}
+\raggedright\smallf Sin red objetivo: la varianza y la covarianza (pesos 25\,:\,25\,:\,1) impiden que todo colapse a un punto.\par\vspace{0.3cm}
+{\tinyf\color{muted}batch 16 \textbullet{} lr \(10^{-4}\) \textbullet{} expansor 3\texttimes2048}
+\end{mcard}\end{minipage}\hfill
+\begin{minipage}[t]{17.95cm}\begin{mcard}{dino}{DINOv2}
+\centering
+\begin{tikzpicture}[node distance=0.5cm]
+  \node[thumb] (v1) {\vista[2.1cm]{vista_1}};
+  \node[thumb,below=0.4cm of v1] (v2) {\vista[2.1cm]{vista_2}};
+  \node[enc=dino,right=of v1] (f1) {f\\[-2pt]\fs{15}{16}alumno};
+  \node[head,right=of f1,minimum width=2.9cm] (g1) {256 proto.\\[-2pt]\fs{15}{16}T 0.1};
+  \node[enc=dino,right=of v2,dashed] (f2) {f\\[-2pt]\fs{15}{16}profesor};
+  \node[head,right=of f2,dashed,minimum width=2.9cm] (g2) {Sinkhorn\\[-2pt]\fs{15}{16}T 0.01};
+  \node[lossn=dino,text width=2.5cm,anchor=west] (L) at ($(g1.east)!0.5!(g2.east)+(0.9,0)$) {CE\\+ KoLeo};
+  \draw[ar] (v1) -- (f1); \draw[ar] (f1) -- (g1); \draw[ar] (g1.east) -- (L.north west);
+  \draw[ar] (v2) -- (f2); \draw[ar] (f2) -- (g2); \draw[ar] (g2.east) -- (L.south west);
+\end{tikzpicture}\par\vspace{0.35cm}
+\raggedright\smallf El alumno imita la asignación del profesor (EMA 0.99) a 256 prototipos. Sin iBOT: una CNN no tiene parches.\par\vspace{0.3cm}
+{\tinyf\color{muted}batch 64 \textbullet{} lr \(2\cdot10^{-4}\) \textbullet{} KoLeo 0.1}
+\end{mcard}\end{minipage}
+\note{Común a los cuatro: ConvNeXt-T ImageNet, 100 épocas (20 de calentamiento + coseno), 3 semillas (se evalúa su ensamble).
+  Línea punteada = red objetivo/profesor, actualizada como promedio móvil (EMA) del alumno, sin gradiente.}
+
+\secgap
+\sect{6}{Resultados en OASIS-3: AD vs HC}
+\includegraphics[width=\linewidth]{metricas.pdf}
+\key{\textbf{Los 4 SSL superan a ImageNet sin SSL} (AUROC test 0.850–0.865 vs 0.830; significativo para BYOL, VICReg
+  y DINOv2) y empatan entre sí; el supervisado llega a 0.872. Ninguno supera a MedicalNet en validación.}
+\note{Encoder congelado + regresión logística, ensamble de 3 semillas. * = IC 95\,\% del bootstrap pareado de la diferencia
+  con ImageNet sin SSL sobre 0 (test). F1-macro con el umbral elegido en validación.}
+\par\vspace{0.5cm}
+{\smallf\bfseries\color{ink}¿Dónde mira la sonda?}\ {\smallf oclusión: se tapa cada parche de \cub{8} y se mide cuánto baja P(AD)}\par\vspace{0.3cm}
+\includegraphics[width=\linewidth]{oclusion.pdf}
+\note{Corte coronal del cubo izquierdo por el vóxel de mayor diferencia AD\,\textminus\,HC. Azul = más oscuro en AD (atrofia);
+  rojo = importancia para la sonda; r = correlación con |d de Cohen| en los 80 AD de test.}
+\end{minipage}%
+\hspace{\gutter}%
+% ----------------------------------------------------------------- columna 3
+\begin{minipage}[t][\colh][s]{\colw}
+\sect{7}{Aplicado a otros centros sin re-entrenar}
+\begin{minipage}[c]{11.4cm}
+\begin{tikzpicture}[font=\tinyf,box/.style={draw=ink,line width=1.8pt,rounded corners=2mm,text width=10.2cm,
+    align=center,inner sep=0.3cm}]
+  \node[box,fill=hippo!25] (o) {\fs{24}{28}\textbf{OASIS-3}\\\tinyf encoder SSL + sonda + umbral\\entrenados aquí};
+  \node[box,fill=white,below=2.6cm of o] (a) {\fs{24}{28}\textbf{ADNI}\\\tinyf EE.UU. y Canadá\\73 AD + 248 HC};
+  \node[box,fill=white,below=0.6cm of a] (b) {\fs{24}{28}\textbf{BrainLat}\\\tinyf Latinoamérica\\189 AD + 109 HC};
+  \draw[ar,color=ink,line width=2.4pt] (o.south) -- (a.north) node[midway,right,font=\tinyf,text=muted,align=left]
+    {congelados:\\nada se re-entrena};
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{24.8cm}
+\includegraphics[width=\linewidth]{externos.pdf}
+\end{minipage}
+\key{\textbf{En BrainLat, BYOL, VICReg y DINOv2 ganan +0.04 a +0.06} sobre ImageNet sin tocar nada, mientras MedicalNet
+  cae a 0.715. En ADNI todos rondan 0.82–0.84. La misma sonda separa FTD de HC en BrainLat (AUROC \(\approx\) 0.80).}
+
+\secgap
+\sect{8}{Cómo quedó el espacio latente}
+\includegraphics[width=\linewidth]{tsne.pdf}
+\key{Con ImageNet, BrainLat y Lifespan forman islas: \textbf{el centro domina}. Tras BYOL, DINOv2 o supervisado,
+  \textbf{el diagnóstico se ordena como un gradiente AD \textrightarrow{} HC} y los centros se mezclan
+  {\tinyf\color{muted}(t-SNE de los embeddings congelados de 3\,511 sesiones, semilla 1)}.}
+
+\secgap
+\sect{9}{Respuestas a las preguntas de la pauta}
+\newcommand{\qq}[5]{\begin{minipage}[t]{11.83cm}\begin{qcard}{#1}{#2}{#3}#4\par\vspace{0.15cm}\tinyf #5\end{qcard}\end{minipage}}
+\qq{¿Qué método aprende mejor?}{P1}{qa}{\bignum{empate}}{Los 4 SSL: AUROC 0.864–0.872 en validación, todos sobre ImageNet (0.847) y empatados entre sí.}\hfill
+\qq{¿Atrofia sin segmentar?}{P2}{qa}{\bignum[dino]{sí}}{La oclusión marca el hipocampo, donde más difieren AD y HC (r hasta 0.27; sección 6).}\hfill
+\qq{¿Relación con edad y diagnóstico?}{P3}{qa}{\bignum[ad]{+5.6 años}}{Los AD parecen 5.6 años mayores (DINOv2); la edad se predice con error de 4.4–5.1 años.}
+\par\vspace{0.6cm}
+\qq{¿Otras poblaciones o centros?}{P4}{qb}{\bignum[dino]{0.85}}{BrainLat sin re-entrenar (ImageNet 0.79). Exige QC de intensidad entre cohortes.}\hfill
+\qq{¿No aprende solo ruido?}{P5}{qb}{\bignum{0.78 \fs{30}{34}vs\fs{48}{52} 0.86}}{Pesos aleatorios + sonda vs SSL (AUROC test). SSL reduce la huella del centro: 0.825 \textrightarrow{} 0.74–0.81.}\hfill
+\qq{¿AD leve vs controles?}{P6}{qb}{\bignum{0.81}}{AUROC en pares AD–HC de igual edad (\textpm3 años; BYOL, VICReg, DINOv2). Sin CDR en los datos no aislamos ``leve''.}
+\secgap
+\begin{tcolorbox}[enhanced,frame hidden,boxrule=0pt,colback=ink,arc=3mm,left=1cm,right=1cm,top=0.7cm,bottom=0.7cm,
+    borderline west={8mm}{0pt}{hippo},halign=flush left]
+{\fs{25}{32}\color{white}{\bfseries\color{hippo}En una frase:} con solo 454 sesiones sin etiquetas, los cuatro métodos SSL
+  aprenden del hipocampo lo suficiente para superar a ImageNet, rendir como el supervisado y generalizar a BrainLat sin
+  re-entrenar. Dentro de OASIS-3 ninguno supera a MedicalNet.\par}
+\end{tcolorbox}
+\end{minipage}
+
+% ================================================================= pie
+\begin{tikzpicture}[remember picture,overlay]
+  \node[anchor=south west,font=\tinyf,text=muted,inner sep=0] at ($(current page.south west)+(2,0.75)$)
+    {Código: github.com/SalvadorMercadoMaturana/oasis3-ssl-workbench-v2 \quad·\quad
+     Datos: OASIS-3, ADNI, BrainLat y Lifespan (vía el curso) \quad·\quad
+     Sonda congelada; selección solo en validación; test y cohortes externas evaluados una vez.};
+\end{tikzpicture}
+\end{document}

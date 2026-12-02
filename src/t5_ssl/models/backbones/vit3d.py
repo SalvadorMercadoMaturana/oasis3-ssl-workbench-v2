@@ -28,17 +28,20 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from t5_ssl.data.normalization import IMAGENET_MEAN, IMAGENET_STD
 from t5_ssl.models.backbones.base import BaseBackbone
 
-IMAGENET_MEAN = (0.485, 0.456, 0.406)
-IMAGENET_STD = (0.229, 0.224, 0.225)
 PRETRAINED_2D = {
     "deit_small_in1k": {
         "url": "https://dl.fbaipublicfiles.com/deit/deit_small_patch16_224-cd65a155.pth",
-        "check_hash": True, "layer_scale": False},
+        "check_hash": True,
+        "layer_scale": False,
+    },
     "dinov2_vits14": {
         "url": "https://dl.fbaipublicfiles.com/dinov2/dinov2_vits14/dinov2_vits14_pretrain.pth",
-        "check_hash": False, "layer_scale": True},
+        "check_hash": False,
+        "layer_scale": True,
+    },
 }
 
 
@@ -101,8 +104,14 @@ class Mlp(nn.Module):
 class Block(nn.Module):
     """Pre-norm transformer block with optional LayerScale and stochastic depth."""
 
-    def __init__(self, dim: int, num_heads: int, mlp_ratio: float = 4.0,
-                 layer_scale: float | None = None, drop_path: float = 0.0) -> None:
+    def __init__(
+        self,
+        dim: int,
+        num_heads: int,
+        mlp_ratio: float = 4.0,
+        layer_scale: float | None = None,
+        drop_path: float = 0.0,
+    ) -> None:
         super().__init__()
         self.norm1 = nn.LayerNorm(dim, eps=1e-6)
         self.attn = Attention(dim, num_heads)
@@ -128,8 +137,9 @@ class PatchEmbed3D(nn.Module):
         return self.proj(x)
 
 
-def inflate_patch_embed(weight: torch.Tensor, bias: torch.Tensor, patch_size: int,
-                        in_channels: int) -> tuple[torch.Tensor, torch.Tensor]:
+def inflate_patch_embed(
+    weight: torch.Tensor, bias: torch.Tensor, patch_size: int, in_channels: int
+) -> tuple[torch.Tensor, torch.Tensor]:
     """2D RGB patch embedding ``(D, 3, P, P)`` -> 3D ``(D, C, p, p, p)`` for grey [0, 1] inputs."""
     std = torch.tensor(IMAGENET_STD).view(1, 3, 1, 1)
     mean = torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1)
@@ -151,8 +161,9 @@ def inflate_pos_embed(pos_embed: torch.Tensor, grid: int) -> torch.Tensor:
     cls_pos, patch_pos = pos_embed[:, :1].float(), pos_embed[:, 1:].float()
     side, dim = round(math.sqrt(patch_pos.shape[1])), patch_pos.shape[-1]
     plane = patch_pos.reshape(1, side, side, dim).permute(0, 3, 1, 2)
-    plane = F.interpolate(plane, size=(grid, grid), mode="bicubic", align_corners=False,
-                          antialias=grid < side)[0]  # (D, grid, grid)
+    plane = F.interpolate(
+        plane, size=(grid, grid), mode="bicubic", align_corners=False, antialias=grid < side
+    )[0]  # (D, grid, grid)
     rows = plane.mean(dim=2)  # (D, grid): the code of each row
     depth = rows - rows.mean(dim=1, keepdim=True)
     volume = plane[:, None] + depth[:, :, None, None]  # (D, depth, height, width)
@@ -162,10 +173,20 @@ def inflate_pos_embed(pos_embed: torch.Tensor, grid: int) -> torch.Tensor:
 class ViT3DBackbone(BaseBackbone):
     """ViT for (B, C, D, H, W) volumes with interpolated positions for local crops."""
 
-    def __init__(self, in_channels: int = 2, image_size: int = 32, patch_size: int = 8,
-                 embed_dim: int = 384, depth: int = 12, num_heads: int = 6,
-                 mlp_ratio: float = 4.0, pool: str = "cls", pretrained: str | bool | None = None,
-                 drop_path: float = 0.0, layer_scale: float | None = None) -> None:
+    def __init__(
+        self,
+        in_channels: int = 2,
+        image_size: int = 32,
+        patch_size: int = 8,
+        embed_dim: int = 384,
+        depth: int = 12,
+        num_heads: int = 6,
+        mlp_ratio: float = 4.0,
+        pool: str = "cls",
+        pretrained: str | bool | None = None,
+        drop_path: float = 0.0,
+        layer_scale: float | None = None,
+    ) -> None:
         super().__init__()
         if image_size % patch_size or embed_dim % num_heads:
             raise ValueError("image_size must divide by patch_size and embed_dim by num_heads.")
@@ -174,7 +195,9 @@ class ViT3DBackbone(BaseBackbone):
         if pretrained is True:
             pretrained = "deit_small_in1k"  # "ImageNet weights", as for the CNN backbones
         if pretrained and pretrained not in PRETRAINED_2D:
-            raise ValueError(f"Unknown pretrained ViT '{pretrained}'. Choose from {list(PRETRAINED_2D)}.")
+            raise ValueError(
+                f"Unknown pretrained ViT '{pretrained}'. Choose from {list(PRETRAINED_2D)}."
+            )
         if pretrained and PRETRAINED_2D[pretrained]["layer_scale"] and not layer_scale:
             layer_scale = 1e-5  # placeholder, overwritten by the checkpoint
         self.pool, self.patch_size, self._out_dim = pool, patch_size, embed_dim
@@ -184,8 +207,9 @@ class ViT3DBackbone(BaseBackbone):
         self.mask_token = nn.Parameter(torch.zeros(1, 1, embed_dim))
         self.pos_embed = nn.Parameter(torch.zeros(1, 1 + self.grid**3, embed_dim))
         rates = torch.linspace(0, drop_path, depth).tolist()
-        self.blocks = nn.Sequential(*(Block(embed_dim, num_heads, mlp_ratio, layer_scale, rate)
-                                      for rate in rates))
+        self.blocks = nn.Sequential(
+            *(Block(embed_dim, num_heads, mlp_ratio, layer_scale, rate) for rate in rates)
+        )
         self.norm = nn.LayerNorm(embed_dim, eps=1e-6)
         for parameter in (self.cls_token, self.mask_token, self.pos_embed):
             nn.init.trunc_normal_(parameter, std=0.02)
@@ -205,8 +229,9 @@ class ViT3DBackbone(BaseBackbone):
     def load_2d_weights(self, name: str) -> None:
         """Load and inflate a 2D ViT-S checkpoint (see module docstring)."""
         spec = PRETRAINED_2D[name]
-        state = torch.hub.load_state_dict_from_url(spec["url"], map_location="cpu",
-                                                   check_hash=spec["check_hash"])
+        state = torch.hub.load_state_dict_from_url(
+            spec["url"], map_location="cpu", check_hash=spec["check_hash"]
+        )
         state = state.get("model", state)
         own = {k: v for k, v in state.items() if k.startswith(("blocks.", "norm."))}
         own["cls_token"] = state["cls_token"]
@@ -214,15 +239,19 @@ class ViT3DBackbone(BaseBackbone):
             own["mask_token"] = state["mask_token"].reshape(1, 1, -1)
         own["pos_embed"] = inflate_pos_embed(state["pos_embed"], self.grid)
         own["patch_embed.proj.weight"], own["patch_embed.proj.bias"] = inflate_patch_embed(
-            state["patch_embed.proj.weight"], state["patch_embed.proj.bias"], self.patch_size,
-            self.in_channels)
+            state["patch_embed.proj.weight"],
+            state["patch_embed.proj.bias"],
+            self.patch_size,
+            self.in_channels,
+        )
         missing, unexpected = self.load_state_dict(own, strict=False)
         missing = [key for key in missing if key != "mask_token"]
         if missing or unexpected:
             raise RuntimeError(f"{name}: missing {missing}, unexpected {unexpected}")
 
-    def forward_tokens(self, x: torch.Tensor, mask: torch.Tensor | None = None
-                       ) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward_tokens(
+        self, x: torch.Tensor, mask: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return CLS ``(B, D)`` and patch tokens ``(B, N, D)``."""
         patches = self.patch_embed(x)
         size = patches.shape[-3:]
@@ -234,8 +263,9 @@ class ViT3DBackbone(BaseBackbone):
         grid = (self.grid,) * 3
         patch_pos = self.pos_embed[:, 1:].transpose(1, 2).reshape(1, self.out_dim, *grid)
         if tuple(size) != grid:
-            patch_pos = F.interpolate(patch_pos, size=tuple(size), mode="trilinear",
-                                      align_corners=False)
+            patch_pos = F.interpolate(
+                patch_pos, size=tuple(size), mode="trilinear", align_corners=False
+            )
         patch_pos = patch_pos.flatten(2).transpose(1, 2)
         tokens = torch.cat((self.cls_token.expand(x.shape[0], -1, -1), patches), dim=1)
         tokens = tokens + torch.cat((self.pos_embed[:, :1], patch_pos), dim=1)

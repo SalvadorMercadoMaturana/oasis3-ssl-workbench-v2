@@ -44,8 +44,13 @@ def load_volumes(args: argparse.Namespace) -> tuple[list[str], list[np.ndarray]]
     names, volumes = [], []
     if args.lmdb_keys:
         import lmdb
-        env = lmdb.open(str(ROOT / "data/dementia/mni-dataset.lmdb"), readonly=True, lock=False,
-                        readahead=False)
+
+        env = lmdb.open(
+            str(ROOT / "data/dementia/mni-dataset.lmdb"),
+            readonly=True,
+            lock=False,
+            readahead=False,
+        )
         with env.begin() as txn:
             for key in args.lmdb_keys:
                 payload = pickle.loads(txn.get(key.encode()))
@@ -57,12 +62,15 @@ def load_volumes(args: argparse.Namespace) -> tuple[list[str], list[np.ndarray]]
             volume = np.load(p)
         else:
             import nibabel as nib
+
             volume = np.asarray(nib.load(str(p)).get_fdata())
         names.append(p.name)
         volumes.append(volume)
     for name, volume in zip(names, volumes, strict=True):
         if volume.shape != (97, 115, 97):
-            raise SystemExit(f"{name}: shape {volume.shape}, expected the MNI 2 mm grid (97, 115, 97)")
+            raise SystemExit(
+                f"{name}: shape {volume.shape}, expected the MNI 2 mm grid (97, 115, 97)"
+            )
     return names, volumes
 
 
@@ -71,11 +79,13 @@ def encoders(model: dict, model_dir: Path) -> list:
     import train as entry
 
     from t5_ssl.train import build_backbone
+
     out = []
     for seed in model["seeds"]:
         saved = torch.load(model_dir / seed["encoder"], map_location="cpu", weights_only=False)
-        cfg = entry.compose([o for o in saved["overrides"]
-                             if not o.startswith(("++log_root", "++run_name"))])
+        cfg = entry.compose(
+            [o for o in saved["overrides"] if not o.startswith(("++log_root", "++run_name"))]
+        )
         cfg.model.backbone.pretrained = False  # weights come from the file
         encoder = build_backbone(cfg)
         encoder.load_state_dict({k: v.float() for k, v in saved["state"].items()})
@@ -83,25 +93,37 @@ def encoders(model: dict, model_dir: Path) -> list:
     return out
 
 
-def embed(model: dict, nets: list, volumes: list[np.ndarray]
-          ) -> tuple[list[np.ndarray], np.ndarray]:
+def embed(
+    model: dict, nets: list, volumes: list[np.ndarray]
+) -> tuple[list[np.ndarray], np.ndarray]:
     """Return every seed's embeddings and the QC intensity of each scan."""
     import torch
 
-    from t5_ssl.data.oasis3_datamodule import normalize_volume
-    from t5_ssl.data.roi3d import ROIEval3D, crop_cubes
+    from t5_ssl.data.cubes import crop_cubes
+    from t5_ssl.data.normalization import normalize_volume
+    from t5_ssl.data.views3d import ROIEval3D
+
     cube = model["cube"]
     clean = ROIEval3D(model["roi_size"])
-    cubes = np.stack([crop_cubes(normalize_volume(v.astype(np.float32)), cube["cube_starts"],
-                           cube["extract"]).astype(np.float32) for v in volumes])
+    cubes = np.stack(
+        [
+            crop_cubes(
+                normalize_volume(v.astype(np.float32)), cube["cube_starts"], cube["extract"]
+            ).astype(np.float32)
+            for v in volumes
+        ]
+    )
     batch = torch.stack([clean(torch.from_numpy(c)) for c in cubes])
     with torch.inference_mode():
-        return ([net(batch).float().numpy() for net in nets],
-                qc_intensity(cubes, model["roi_size"]))
+        return (
+            [net(batch).float().numpy() for net in nets],
+            qc_intensity(cubes, model["roi_size"]),
+        )
 
 
-def calibrate_site(path: Path, names: list[str], embeddings: list[np.ndarray],
-                   passed: np.ndarray) -> dict:
+def calibrate_site(
+    path: Path, names: list[str], embeddings: list[np.ndarray], passed: np.ndarray
+) -> dict:
     """Write the embedding mean and SD of a site's scans that pass the input QC.
 
     QC-rejected scans are never scored, and the model card measured the calibration on
@@ -110,16 +132,23 @@ def calibrate_site(path: Path, names: list[str], embeddings: list[np.ndarray],
     """
     rejected = [n for n, ok in zip(names, passed, strict=True) if not ok]
     if rejected:
-        print(f"{len(rejected)} scans fail the input QC and are left out of the site "
-              f"statistics: {', '.join(rejected)}")
+        print(
+            f"{len(rejected)} scans fail the input QC and are left out of the site "
+            f"statistics: {', '.join(rejected)}"
+        )
     n = int(passed.sum())
     if n < 2:
         raise SystemExit(f"{n} scans pass the input QC: too few to calibrate a site")
     if n < 20:
         print(f"warning: {n} scans is a small calibration batch (use tens)")
-    stats = {"scans": n, "qc_rejected": len(rejected),
-             "seeds": [{"mean": e[passed].mean(0).tolist(), "sd": (e[passed].std(0) + 1e-6).tolist()}
-                       for e in embeddings]}
+    stats = {
+        "scans": n,
+        "qc_rejected": len(rejected),
+        "seeds": [
+            {"mean": e[passed].mean(0).tolist(), "sd": (e[passed].std(0) + 1e-6).tolist()}
+            for e in embeddings
+        ],
+    }
     path.write_text(json.dumps(stats) + "\n", encoding="utf-8")
     print(f"site statistics of {n} scans -> {path}")
     return stats
@@ -130,8 +159,11 @@ def main() -> None:
     parser.add_argument("--model", type=Path, required=True)
     parser.add_argument("--lmdb-keys", nargs="*", default=[])
     parser.add_argument("--volumes", nargs="*", default=[])
-    parser.add_argument("--threshold", default=None,
-                        help="f1 | youden | sens80 (default: the model's decision_threshold, else youden)")
+    parser.add_argument(
+        "--threshold",
+        default=None,
+        help="f1 | youden | sens80 (default: the model's decision_threshold, else youden)",
+    )
     parser.add_argument("--site", type=Path, default=None, help="site.json from --calibrate-site")
     parser.add_argument("--calibrate-site", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=None)
@@ -142,8 +174,11 @@ def main() -> None:
         raise SystemExit("no input volumes")
     embeddings, intensity = embed(model, encoders(model, args.model), volumes)
     qc = model.get("qc")
-    passed = (np.ones(len(volumes), bool) if qc is None
-              else (intensity >= qc["lo"]) & (intensity <= qc["hi"]))
+    passed = (
+        np.ones(len(volumes), bool)
+        if qc is None
+        else (intensity >= qc["lo"]) & (intensity <= qc["hi"])
+    )
     if args.calibrate_site:
         calibrate_site(args.calibrate_site, names, embeddings, passed)
         return
@@ -161,11 +196,17 @@ def main() -> None:
     prob = np.mean(probs, axis=0)
     flag = np.mean(flags, axis=0) >= 0.5
     threshold = model["thresholds"][args.threshold or model.get("decision_threshold", "youden")]
-    rows = [{"scan": n, "p_ad": f"{p:.4f}" if ok else "",
-             "decision": ("AD" if p >= threshold else "HC") if ok else "QC",
-             "threshold": f"{threshold:.4f}", "qc_intensity": f"{v:.3f}",
-             "out_of_distribution": bool(f)}
-            for n, p, f, v, ok in zip(names, prob, flag, intensity, passed, strict=True)]
+    rows = [
+        {
+            "scan": n,
+            "p_ad": f"{p:.4f}" if ok else "",
+            "decision": ("AD" if p >= threshold else "HC") if ok else "QC",
+            "threshold": f"{threshold:.4f}",
+            "qc_intensity": f"{v:.3f}",
+            "out_of_distribution": bool(f),
+        }
+        for n, p, f, v, ok in zip(names, prob, flag, intensity, passed, strict=True)
+    ]
     if args.out:
         with args.out.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
@@ -173,11 +214,15 @@ def main() -> None:
             writer.writerows(rows)
     for r in rows:
         if r["decision"] == "QC":
-            print(f"{r['scan']}: qc_rechazada (intensidad {r['qc_intensity']} fuera de "
-                  f"[{qc['lo']:.3f}, {qc['hi']:.3f}]: revisar el preprocesamiento; no se puntúa)")
+            print(
+                f"{r['scan']}: qc_rechazada (intensidad {r['qc_intensity']} fuera de "
+                f"[{qc['lo']:.3f}, {qc['hi']:.3f}]: revisar el preprocesamiento; no se puntúa)"
+            )
             continue
-        print(f"{r['scan']}: P(AD)={r['p_ad']} -> {r['decision']}"
-              + ("  [fuera de distribución: no confiar]" if r["out_of_distribution"] else ""))
+        print(
+            f"{r['scan']}: P(AD)={r['p_ad']} -> {r['decision']}"
+            + ("  [fuera de distribución: no confiar]" if r["out_of_distribution"] else "")
+        )
 
 
 if __name__ == "__main__":

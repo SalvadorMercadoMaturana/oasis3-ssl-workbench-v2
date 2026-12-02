@@ -31,7 +31,7 @@ def qc_intensity(cubes: np.ndarray, roi_size: int) -> np.ndarray:
     ``normalize_volume``d MRI; the model accepts only scans inside OASIS3's range.
     """
     c = (cubes.shape[-1] - roi_size) // 2
-    return cubes[:, 0, c:c + roi_size, c:c + roi_size, c:c + roi_size].mean(axis=(1, 2, 3))
+    return cubes[:, 0, c : c + roi_size, c : c + roi_size, c : c + roi_size].mean(axis=(1, 2, 3))
 
 
 def cache_intensity(cache: str, keys: list[str]) -> np.ndarray:
@@ -39,8 +39,9 @@ def cache_intensity(cache: str, keys: list[str]) -> np.ndarray:
     meta = json.loads((ROOT / "data/roi3d" / f"{cache}.json").read_text(encoding="utf-8"))
     cubes = np.load(ROOT / "data/roi3d" / f"{cache}.npy", mmap_mode="r")
     row = {k: i for i, k in enumerate(meta["idx"])}
-    return np.array([qc_intensity(np.asarray(cubes[row[k]][None], dtype=np.float32), 32)[0]
-                     for k in keys])
+    return np.array(
+        [qc_intensity(np.asarray(cubes[row[k]][None], dtype=np.float32), 32)[0] for k in keys]
+    )
 
 
 def qc_range(cache: str) -> dict:
@@ -53,6 +54,9 @@ def qc_range(cache: str) -> dict:
     with (ROOT / "data/dementia/mni-dataset.csv").open(encoding="utf-8") as stream:
         study = {r["idx"]: r["study_name"].strip().upper() for r in csv.DictReader(stream)}
     values = cache_intensity(cache, [k for k in meta["idx"] if study.get(k) == "OASIS3"])
-    return {"statistic": "mean intensity of channel 0 over the evaluated (center) cube",
-            "lo": float(values.min() - QC_MARGIN), "hi": float(values.max() + QC_MARGIN),
-            "oasis3_sessions": len(values)}
+    return {
+        "statistic": "mean intensity of channel 0 over the evaluated (center) cube",
+        "lo": float(values.min() - QC_MARGIN),
+        "hi": float(values.max() + QC_MARGIN),
+        "oasis3_sessions": len(values),
+    }

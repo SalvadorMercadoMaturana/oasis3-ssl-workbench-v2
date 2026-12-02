@@ -26,28 +26,20 @@ from __future__ import annotations
 import argparse
 import csv
 import random
-import re
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-ORIGINAL = ROOT / "campaign_full50_pretrained_balanced/train_sessions_eval_primary_balanced.csv"
+sys.path.insert(0, str(ROOT / "src"))
+from t5_ssl.data.splits import OASIS_SUBJECT, allocate, visit_day  # noqa: E402
+from t5_ssl.recipes import MANIFEST  # noqa: E402
+
+ORIGINAL = ROOT / MANIFEST  # the balanced manifest every split re-partitions
 CLINICAL = ROOT / "data/dementia/mni-dataset.csv"
 SIZES = {"test": {"HC": 43, "AD": 41}, "val": {"HC": 32, "AD": 31}}
-SUBJECT = re.compile(r"^(sub-OAS3\d+)")
-DAY = re.compile(r"d(\d+)$")
-
-
-def allocate(total: int, strata: dict[str, list[str]]) -> dict[str, int]:
-    """Largest-remainder proportional allocation of ``total`` over the strata."""
-    n = sum(len(v) for v in strata.values())
-    quotas = {k: total * len(v) / n for k, v in strata.items()}
-    counts = {k: int(q) for k, q in quotas.items()}
-    for k in sorted(quotas, key=lambda k: quotas[k] - counts[k], reverse=True)[:total - sum(counts.values())]:
-        counts[k] += 1
-    return counts
 
 
 def main() -> None:
@@ -56,11 +48,16 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     manifest = list(csv.DictReader(ORIGINAL.open(encoding="utf-8")))
-    clinical = [r for r in csv.DictReader(CLINICAL.open(encoding="utf-8"))
-                if r["study_name"].strip().upper() == "OASIS3"]
+    clinical = [
+        r
+        for r in csv.DictReader(CLINICAL.open(encoding="utf-8"))
+        if r["study_name"].strip().upper() == "OASIS3"
+    ]
     groups: dict[str, set[str]] = defaultdict(set)
     for row in clinical:
-        groups[SUBJECT.match(row["original_code"]).group(1)].add(row["group"].strip().upper())
+        groups[OASIS_SUBJECT.match(row["original_code"]).group(1)].add(
+            row["group"].strip().upper()
+        )
     by_idx = {row["idx"]: row for row in clinical}
     sessions: dict[str, list[dict]] = defaultdict(list)
     for row in manifest:
@@ -74,7 +71,7 @@ def main() -> None:
     def eval_session(subject: str) -> dict:
         rows = sessions[subject]
         primary = [r for r in rows if r["primary"] == "1"]
-        return min(primary or rows, key=lambda r: int(DAY.search(r["session"]).group(1)))
+        return min(primary or rows, key=lambda r: visit_day(r["session"]))
 
     def age_sex(subject: str) -> tuple[float, str]:
         row = by_idx[eval_session(subject)["idx"]]
@@ -113,16 +110,25 @@ def main() -> None:
         writer.writerows(out_rows)
 
     # Checks and balance report.
-    subjects = {sp: {r["subject"] for r in out_rows if r["split"] == sp} for sp in ("train", "val", "test")}
-    assert not (subjects["train"] & subjects["val"] or subjects["train"] & subjects["test"]
-                or subjects["val"] & subjects["test"]), "subject in two splits"
+    subjects = {
+        sp: {r["subject"] for r in out_rows if r["split"] == sp} for sp in ("train", "val", "test")
+    }
+    assert not (
+        subjects["train"] & subjects["val"]
+        or subjects["train"] & subjects["test"]
+        or subjects["val"] & subjects["test"]
+    ), "subject in two splits"
     assert len({r["idx"] for r in out_rows}) == len(out_rows), "duplicated session"
-    lines = ["# Split OASIS3 361 / 63 / 84 (por sujeto)", "",
-             f"Generado con `scripts/2_splits/make_split_361_63_84.py` (semilla {args.seed}). Mismos 508 "
-             "sujetos y sesiones cacheadas que el manifiesto balanceado original; edad y sexo de la "
-             "sesión evaluada.", "",
-             "| Split | Sujetos | HC | AD | Otros | Sesiones | Edad HC (media ± DE) | Edad AD |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    lines = [
+        "# Split OASIS3 361 / 63 / 84 (por sujeto)",
+        "",
+        f"Generado con `scripts/2_splits/make_split_361_63_84.py` (semilla {args.seed}). Mismos 508 "
+        "sujetos y sesiones cacheadas que el manifiesto balanceado original; edad y sexo de la "
+        "sesión evaluada.",
+        "",
+        "| Split | Sujetos | HC | AD | Otros | Sesiones | Edad HC (media ± DE) | Edad AD |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
     for split in ("train", "val", "test"):
         subs = sorted(subjects[split])
         counts = Counter(label(s) for s in subs)
@@ -130,15 +136,27 @@ def main() -> None:
         for diagnosis in ("HC", "AD"):
             ages = [age_sex(s)[0] for s in subs if label(s) == diagnosis]
             cells.append(f"{np.mean(ages):.1f} ± {np.std(ages):.1f}")
-        lines.append(f"| {split} | {len(subs)} | {counts['HC']} | {counts['AD']} | "
-                     f"{counts['OTHER']} | {sum(r['split'] == split for r in out_rows)} | "
-                     f"{cells[0]} | {cells[1]} |")
-    lines += ["", "Otros en train: " + ", ".join(
-        f"{'/'.join(sorted(k))} {v}" for k, v in Counter(
-            tuple(sorted(groups[s])) for s in subjects["train"] if label(s) == "OTHER").most_common()),
-        "", "Estratificado por diagnóstico y tercil de edad: el sexo no está registrado para "
+        lines.append(
+            f"| {split} | {len(subs)} | {counts['HC']} | {counts['AD']} | "
+            f"{counts['OTHER']} | {sum(r['split'] == split for r in out_rows)} | "
+            f"{cells[0]} | {cells[1]} |"
+        )
+    lines += [
+        "",
+        "Otros en train: "
+        + ", ".join(
+            f"{'/'.join(sorted(k))} {v}"
+            for k, v in Counter(
+                tuple(sorted(groups[s])) for s in subjects["train"] if label(s) == "OTHER"
+            ).most_common()
+        ),
+        "",
+        "Estratificado por diagnóstico y tercil de edad: el sexo no está registrado para "
         "ninguna sesión OASIS3 del CSV clínico.",
-        "", "Ningún sujeto ni sesión aparece en dos splits; val y test solo contienen AD/HC.", ""]
+        "",
+        "Ningún sujeto ni sesión aparece en dos splits; val y test solo contienen AD/HC.",
+        "",
+    ]
     (out / "SPLIT.md").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
 

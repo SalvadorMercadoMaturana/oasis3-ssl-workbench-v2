@@ -52,8 +52,8 @@ misma orientación anatómica.
 
 | Paso | Código |
 |---|---|
-| Construir un cache (`hippo_s32`, `multi3_s32`, `atrophy5_s32`, ...) | `scripts/1_data/build_roi_caches.py` → `t5_ssl.data.roi3d.build_cache` / `build_region_cache` |
-| Añadir sesiones a un cache existente (mismas posiciones de cubo, filas viejas intactas) o crear el de otra cohorte (`--into adni_`) | `scripts/1_data/extend_roi_caches.py` → `t5_ssl.data.roi3d.crop_cubes` |
+| Construir un cache (`hippo_s32`, `multi3_s32`, `atrophy5_s32`, ...) | `scripts/1_data/build_roi_caches.py` → `t5_ssl.data.cubes.build_cache` / `build_region_cache` |
+| Añadir sesiones a un cache existente (mismas posiciones de cubo, filas viejas intactas) o crear el de otra cohorte (`--into adni_`) | `scripts/1_data/extend_roi_caches.py` → `t5_ssl.data.cubes.crop_cubes` |
 | Auditar etiquetas y desbalance demográfico de OASIS3 | `scripts/1_data/audit_oasis3_labels.py` |
 
 Salida: `data/roi3d/<cache>.npy` (cubos float16, una fila por sesión) y
@@ -95,7 +95,7 @@ Lo que pasa adentro, paso a paso:
    `configs/train.yaml` (ver [`configs/README.md`](../configs/README.md)). `train.py:compose`
    arma la configuración.
 2. **Entrenamiento.** `t5_ssl.train.train(cfg)` (`src/t5_ssl/train.py`), en este orden:
-   carpeta del experimento → vistas (`t5_ssl.data.roi3d.build_roi3d_transforms`) →
+   carpeta del experimento → vistas (`t5_ssl.data.views3d.build_roi3d_transforms`) →
    datamodule (`ROI3DDataModule`) → encoder (`build_backbone`, en
    `t5_ssl.models.backbones.factory`: ResNet-18, ConvNeXt-T o ViT-S en 3D con pesos
    ImageNet/DeiT inflados, y la forma de pasarle la ROI; ver
@@ -120,7 +120,7 @@ etiquetas, por folds).
 
 | Familia | Nombres | Qué cambia | Código |
 |---|---|---|---|
-| Encoder de cada método | `convnext_tiny`, `resnet18`, `vit_small` | — (lo de siempre) | `resnet3d.py`, `vit3d.py`, `inflate3d.py` |
+| Encoder de cada método | `convnext_tiny`, `resnet18`, `vit_small` | — (lo de siempre) | `convnext3d.py`, `resnet3d.py`, `vit3d.py`, `inflate3d.py` |
 | Otros pesos de partida | `vit_small_dv2` (DINOv2), `convnext_tiny_in22k`, `convnext_tiny_in22k_ft1k` (ImageNet-22k, 2026-11-23) | sólo los pesos 2D que se inflan | `vit3d.py`, `convnext_weights.py` |
 | Ingesta (2026-11-22) | `cnx3d_*`, `rn18_3d_*`, `mednet*`, `cnx2d_*`, `rn18_2d_*`, `rn50_2d_*` | normalización, hemisferios por separado, remuestreo, cortes 2D, MedicalNet | `ingest.py`, `medicalnet.py` |
 | Cerebro completo en 3 planos | `tri2d_*` (sólo con `--roi brain2d`) | axial, coronal y sagital por el centro de masa | `triplane.py`, `t5_ssl/data/brain2d.py` |
@@ -169,11 +169,14 @@ Después del entrenamiento:
 
 ## 5. Reportes
 
-Cada campaña tiene su script en `scripts/5_reports/` que lee los `result.json` /
-`protocol_v2.json` y escribe tablas (`REPORT.md`, `RESULTADOS.md`) y figuras. Los informes
-PDF de `docs/` se arman con `build_report_*.py`; las figuras de la presentación final
-(`docs/figures_final/`) con `present_final.py`. La lista completa por campaña está en
-[`CAMPANAS.md`](CAMPANAS.md) y [`scripts/README.md`](../scripts/README.md).
+Cada campaña tiene su script de reporte, que lee los `result.json` / `protocol_v2.json` y
+escribe tablas (`REPORT.md`) y figuras. En `scripts/5_reports/` quedan sólo los de las
+campañas con el protocolo v2 (desde 2026-11-07); los de octubre (protocolo v1) están en
+`scripts/legacy/` desde el 2026-11-25. El estilo común de las figuras (paleta, ejes) es
+`t5_ssl.reporting`. Las figuras de la presentación final (`docs/figures_final/`) salen de
+`present_final.py` y la prueba final a 200 épocas de `report_epochs200_splits.py`. La lista
+completa por campaña está en [`CAMPANAS.md`](CAMPANAS.md) y
+[`scripts/README.md`](../scripts/README.md).
 
 ## 6. Despliegue: el modelo que predice P(AD)
 

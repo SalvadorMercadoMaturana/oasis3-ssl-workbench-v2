@@ -108,7 +108,7 @@ def fig_brain_and_cubes() -> None:
     """Where the two hippocampal cubes sit in the MNI volume."""
     import lmdb
 
-    from t5_ssl.data.oasis3_datamodule import normalize_volume
+    from t5_ssl.data.normalization import normalize_volume
     from t5_ssl.data.paths import DEFAULT_LMDB
     meta = json.loads((ROOT / "data/roi3d/hippo_s32.json").read_text(encoding="utf-8"))
     env = lmdb.open(str(DEFAULT_LMDB), readonly=True, lock=False, readahead=False)
@@ -180,7 +180,7 @@ def fig_views(cache: np.ndarray, index: dict[str, int], records: list[dict]) -> 
     """Augmented views: campaign geometry (VICReg/BYOL) vs DINOv2's views and masks."""
     import torch
 
-    from t5_ssl.data.roi3d import ROIEval3D, ROIView3DTransform
+    from t5_ssl.data.views3d import ROIEval3D, ROIView3DTransform
     from t5_ssl.models.masking import sample_masks
     calib = json.loads((ROOT / "campaign_roi3d/calibration_s32.json").read_text(encoding="utf-8"))
     bias = [{**calib["artifacts"]["bias"]["spec"], "p": 1.0}]

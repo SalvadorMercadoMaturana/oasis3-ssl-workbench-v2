@@ -9,7 +9,7 @@ import lmdb
 import numpy as np
 import pytest
 
-from t5_ssl.data.oasis3_lmdb_datamodule import OASIS3LMDBDataModule, OASIS3LMDBSliceDataset
+from t5_ssl.data.slices_lmdb import OASIS3LMDBDataModule, OASIS3LMDBSliceDataset
 
 
 def test_lmdb_manifest_reads_signed_images_without_subject_leakage(tmp_path, monkeypatch):
@@ -35,27 +35,45 @@ def test_lmdb_manifest_reads_signed_images_without_subject_leakage(tmp_path, mon
                 image = np.zeros((8, 9, 10), dtype=np.int16)
                 image[2:6, 2:7, 2:8] = -100 - i
                 image[3:5, 3:6, 3:7] = 200 + i
-                transaction.put(key.encode(), pickle.dumps({
-                    "study_name": "OASIS3", "original_code": session,
-                    "group": group, "image": image}))
+                transaction.put(
+                    key.encode(),
+                    pickle.dumps(
+                        {
+                            "study_name": "OASIS3",
+                            "original_code": session,
+                            "group": group,
+                            "image": image,
+                        }
+                    ),
+                )
         # An unselected later session changes the subject's clinical label.
         cw.writerow(["000006", "OASIS3", "sub-OAS30000sesd0002", "HC"])
     environment.close()
-    dm = OASIS3LMDBDataModule(csv_path=str(table), lmdb_path=str(store),
-                              manifest_path=str(manifest), primary_only=True,
-                              batch_size=2, num_workers=0, channels=3,
-                              slice_range=(0.3, 0.7))
+    dm = OASIS3LMDBDataModule(
+        csv_path=str(table),
+        lmdb_path=str(store),
+        manifest_path=str(manifest),
+        primary_only=True,
+        batch_size=2,
+        num_workers=0,
+        channels=3,
+        slice_range=(0.3, 0.7),
+    )
     dm.setup()
     assert {name: len(ids) for name, ids in dm.split_subject_ids.items()} == {
-        "train": 2, "val": 2, "test": 2}
+        "train": 2,
+        "val": 2,
+        "test": 2,
+    }
     assert "sub-OAS30000" not in dm.subject_labels
     assert dm.train_dataset.random_slice
     assert not dm.val_dataset.random_slice
     assert dm.val_dataset.indices[0][1] == 0.5
     assert not dm.eval_dataset("train", None).random_slice
     seen = []
-    monkeypatch.setattr("t5_ssl.data.oasis3_lmdb_datamodule.random.uniform",
-                        lambda low, high: seen.append((low, high)) or 0.7)
+    monkeypatch.setattr(
+        "t5_ssl.data.slices_lmdb.random.uniform", lambda low, high: seen.append((low, high)) or 0.7
+    )
     batch = next(iter(dm.train_dataloader()))
     assert seen == [(0.3, 0.7), (0.3, 0.7)]
     assert batch["image"].shape == (2, 3, 8, 9)
@@ -78,11 +96,18 @@ def _write_synthetic_lmdb(tmp_path, n_subjects: int = 3, shape=(8, 9, 10)):
             session = f"{subject}sesd0001"
             group = "AD" if i % 2 == 0 else "HC"
             cw.writerow([key, "OASIS3", session, group])
-            image = (np.random.default_rng(i).integers(-500, 500, size=shape)
-                     .astype(np.int16))
-            transaction.put(key.encode(), pickle.dumps({
-                "study_name": "OASIS3", "original_code": session,
-                "group": group, "image": image}))
+            image = np.random.default_rng(i).integers(-500, 500, size=shape).astype(np.int16)
+            transaction.put(
+                key.encode(),
+                pickle.dumps(
+                    {
+                        "study_name": "OASIS3",
+                        "original_code": session,
+                        "group": group,
+                        "image": image,
+                    }
+                ),
+            )
             records.append({"idx": key, "subject": subject, "session": session, "group": group})
     environment.close()
     return table, store, records
@@ -106,12 +131,15 @@ def test_channels_rejects_even_stack_size(tmp_path):
 def test_plane_selects_a_different_slicing_axis(tmp_path):
     """Coronal/sagittal planes must slice along their own volume axis."""
     _, store, records = _write_synthetic_lmdb(tmp_path, shape=(8, 9, 10))
-    axial = OASIS3LMDBSliceDataset(records, store, channels=1, plane="axial",
-                                   slice_range=(0.45, 0.55))
-    coronal = OASIS3LMDBSliceDataset(records, store, channels=1, plane="coronal",
-                                     slice_range=(0.45, 0.55))
-    sagittal = OASIS3LMDBSliceDataset(records, store, channels=1, plane="sagittal",
-                                      slice_range=(0.45, 0.55))
+    axial = OASIS3LMDBSliceDataset(
+        records, store, channels=1, plane="axial", slice_range=(0.45, 0.55)
+    )
+    coronal = OASIS3LMDBSliceDataset(
+        records, store, channels=1, plane="coronal", slice_range=(0.45, 0.55)
+    )
+    sagittal = OASIS3LMDBSliceDataset(
+        records, store, channels=1, plane="sagittal", slice_range=(0.45, 0.55)
+    )
     assert axial[0]["image"].shape == (1, 8, 9)
     assert coronal[0]["image"].shape == (1, 8, 10)
     assert sagittal[0]["image"].shape == (1, 9, 10)
@@ -128,8 +156,12 @@ def test_views_per_subject_epoch_multiplies_dataset_length(tmp_path):
     """Each subject should contribute several independently sampled views per epoch."""
     _, store, records = _write_synthetic_lmdb(tmp_path, n_subjects=3)
     dataset = OASIS3LMDBSliceDataset(
-        records, store, one_session_per_subject=True, views_per_subject_epoch=4,
-        random_slice=True, slice_range=(0.3, 0.7),
+        records,
+        store,
+        one_session_per_subject=True,
+        views_per_subject_epoch=4,
+        random_slice=True,
+        slice_range=(0.3, 0.7),
     )
     assert len(dataset) == 3 * 4
     # Every one of the 12 flat indices must still resolve to one of the 3 subjects.

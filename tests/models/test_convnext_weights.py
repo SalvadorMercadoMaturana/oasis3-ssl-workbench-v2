@@ -7,7 +7,7 @@ import torch
 from torchvision import models
 
 from t5_ssl.models.backbones import convnext_weights as cw
-from t5_ssl.models.backbones.resnet3d import ConvNeXt3DBackbone
+from t5_ssl.models.backbones.convnext3d import ConvNeXt3DBackbone
 
 _LAYER = {index: name for name, index in cw._BLOCK.items()}
 
@@ -39,8 +39,9 @@ def test_release_names_map_onto_every_torchvision_parameter() -> None:
     state = cw.to_torchvision(release_state(features))
     target = models.convnext_tiny(weights=None).features
     target.load_state_dict(state, strict=True)
-    for (name, a), b in zip(features.state_dict().items(), target.state_dict().values(),
-                            strict=True):
+    for (name, a), b in zip(
+        features.state_dict().items(), target.state_dict().values(), strict=True
+    ):
         assert torch.equal(a, b), name
 
 

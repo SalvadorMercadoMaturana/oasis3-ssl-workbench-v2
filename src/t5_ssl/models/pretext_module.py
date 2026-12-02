@@ -73,8 +73,9 @@ def apply_rotation(x: torch.Tensor, ops: tuple[tuple[int, tuple[int, int]], ...]
     return x
 
 
-def rotate_batch(x: torch.Tensor, labels: torch.Tensor,
-                 ops: list[tuple[tuple[int, tuple[int, int]], ...]]) -> torch.Tensor:
+def rotate_batch(
+    x: torch.Tensor, labels: torch.Tensor, ops: list[tuple[tuple[int, tuple[int, int]], ...]]
+) -> torch.Tensor:
     """Rotate every cube of ``x`` (B, C, S, S, S) by its class in ``labels``."""
     out = torch.empty_like(x, memory_format=torch.contiguous_format)
     for c in torch.unique(labels).tolist():
@@ -110,8 +111,13 @@ def hamming_permutations(count: int, n: int = 8, seed: int = 0) -> np.ndarray:
     return perms[chosen]
 
 
-def shuffle_octants(x: torch.Tensor, labels: torch.Tensor, perms: torch.Tensor, gap: int,
-                    generator: torch.Generator | None = None) -> torch.Tensor:
+def shuffle_octants(
+    x: torch.Tensor,
+    labels: torch.Tensor,
+    perms: torch.Tensor,
+    gap: int,
+    generator: torch.Generator | None = None,
+) -> torch.Tensor:
     """Tiles of the 8 octants (side ``S/2 - gap``, jittered) placed in permutation ``labels``.
 
     Output cell ``j`` holds the tile cut from source octant ``perm[j]``, centered in its cell.
@@ -119,32 +125,57 @@ def shuffle_octants(x: torch.Tensor, labels: torch.Tensor, perms: torch.Tensor, 
     b, c, s = x.shape[0], x.shape[1], x.shape[-1]
     half = s // 2
     tile = half - gap
-    jitter = torch.randint(0, gap + 1, (8, 3), generator=generator,
-                           device=generator.device if generator is not None else "cpu").tolist()
+    jitter = torch.randint(
+        0,
+        gap + 1,
+        (8, 3),
+        generator=generator,
+        device=generator.device if generator is not None else "cpu",
+    ).tolist()
     corners = [(i * half, j * half, k * half) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
-    tiles = torch.stack([x[:, :, d + jd:d + jd + tile, h + jh:h + jh + tile, w + jw:w + jw + tile]
-                         for (d, h, w), (jd, jh, jw) in zip(corners, jitter, strict=True)], dim=1)
+    tiles = torch.stack(
+        [
+            x[:, :, d + jd : d + jd + tile, h + jh : h + jh + tile, w + jw : w + jw + tile]
+            for (d, h, w), (jd, jh, jw) in zip(corners, jitter, strict=True)
+        ],
+        dim=1,
+    )
     order = perms[labels]  # (B, 8): source octant of each output cell
     tiles = tiles[torch.arange(b, device=x.device)[:, None], order]
     out = torch.zeros((b, c, s, s, s), dtype=x.dtype, device=x.device)
     off = gap // 2
     for cell, (d, h, w) in enumerate(corners):
-        out[:, :, d + off:d + off + tile, h + off:h + off + tile, w + off:w + off + tile] = tiles[:, cell]
+        out[:, :, d + off : d + off + tile, h + off : h + off + tile, w + off : w + off + tile] = (
+            tiles[:, cell]
+        )
     return out
 
 
 def _head(in_dim: int, hidden: int, classes: int) -> nn.Module:
-    return nn.Sequential(nn.Linear(in_dim, hidden), nn.BatchNorm1d(hidden), nn.ReLU(inplace=True),
-                         nn.Linear(hidden, classes))
+    return nn.Sequential(
+        nn.Linear(in_dim, hidden),
+        nn.BatchNorm1d(hidden),
+        nn.ReLU(inplace=True),
+        nn.Linear(hidden, classes),
+    )
 
 
 class PretextLightningModule(SSLLightningModule):
     """Rotation and/or jigsaw-order prediction with cross-entropy (pseudo labels)."""
 
-    def __init__(self, *, backbone: nn.Module, rotation_classes: int = 10,
-                 jigsaw_permutations: int = 0, jigsaw_gap: int = 2, head_hidden: int = 512,
-                 rotation_weight: float = 1.0, jigsaw_weight: float = 1.0,
-                 label_smoothing: float = 0.0, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *,
+        backbone: nn.Module,
+        rotation_classes: int = 10,
+        jigsaw_permutations: int = 0,
+        jigsaw_gap: int = 2,
+        head_hidden: int = 512,
+        rotation_weight: float = 1.0,
+        jigsaw_weight: float = 1.0,
+        label_smoothing: float = 0.0,
+        **kwargs: Any,
+    ) -> None:
         kwargs.pop("projector", None)
         kwargs.pop("loss_fn", None)
         super().__init__(backbone=backbone, projector=nn.Identity(), loss_fn=None, **kwargs)
@@ -156,14 +187,19 @@ class PretextLightningModule(SSLLightningModule):
         self.rotation_weight, self.jigsaw_weight = float(rotation_weight), float(jigsaw_weight)
         self.label_smoothing = float(label_smoothing)
         dim = backbone.out_dim
-        self.rotation_head = (_head(dim, head_hidden, self.rotation_classes)
-                              if self.rotation_classes else None)
-        self.jigsaw_head = (_head(dim, head_hidden, self.jigsaw_permutations)
-                            if self.jigsaw_permutations else None)
+        self.rotation_head = (
+            _head(dim, head_hidden, self.rotation_classes) if self.rotation_classes else None
+        )
+        self.jigsaw_head = (
+            _head(dim, head_hidden, self.jigsaw_permutations) if self.jigsaw_permutations else None
+        )
         self._rot_ops = _rotation_ops(self.rotation_classes) if self.rotation_classes else []
         if self.jigsaw_permutations:
-            self.register_buffer("perms", torch.from_numpy(
-                hamming_permutations(self.jigsaw_permutations)), persistent=True)
+            self.register_buffer(
+                "perms",
+                torch.from_numpy(hamming_permutations(self.jigsaw_permutations)),
+                persistent=True,
+            )
 
     # ---------------------------------------------------------------- steps
     def _views(self, batch: dict[str, Any]) -> list[torch.Tensor]:
@@ -171,12 +207,18 @@ class PretextLightningModule(SSLLightningModule):
         views = list(images) if isinstance(images, list | tuple) else [images]
         return [v for v in views[:2] if v.shape[-1] == views[0].shape[-1]]
 
-    def _task(self, name: str, x: torch.Tensor, generator: torch.Generator | None
-              ) -> tuple[torch.Tensor, torch.Tensor]:
+    def _task(
+        self, name: str, x: torch.Tensor, generator: torch.Generator | None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         n = x.shape[0]
         classes = self.rotation_classes if name == "rot" else self.jigsaw_permutations
-        labels = torch.randint(0, classes, (n,), generator=generator,
-                               device=generator.device if generator is not None else "cpu")
+        labels = torch.randint(
+            0,
+            classes,
+            (n,),
+            generator=generator,
+            device=generator.device if generator is not None else "cpu",
+        )
         labels = labels.to(x.device)
         planar = x.ndim == 4
         if planar and (name != "rot" or classes != 4):
@@ -186,18 +228,24 @@ class PretextLightningModule(SSLLightningModule):
         else:
             xt = shuffle_octants(x, labels, self.perms, self.jigsaw_gap, generator)
         if self.input_memory_format is not None:
-            xt = xt.contiguous(memory_format=torch.channels_last if planar
-                               else torch.channels_last_3d)
+            xt = xt.contiguous(
+                memory_format=torch.channels_last if planar else torch.channels_last_3d
+            )
         head = self.rotation_head if name == "rot" else self.jigsaw_head
         logits = head(self.backbone(xt)).float()
-        return F.cross_entropy(logits, labels, label_smoothing=self.label_smoothing), \
-            (logits.argmax(1) == labels).float().mean()
+        return F.cross_entropy(logits, labels, label_smoothing=self.label_smoothing), (
+            logits.argmax(1) == labels
+        ).float().mean()
 
-    def _step(self, batch: dict[str, Any], stage: str, generator: torch.Generator | None
-              ) -> torch.Tensor:
+    def _step(
+        self, batch: dict[str, Any], stage: str, generator: torch.Generator | None
+    ) -> torch.Tensor:
         views = self._views(batch)
-        tasks = [t for t, on in (("rot", self.rotation_classes), ("jig", self.jigsaw_permutations))
-                 if on]
+        tasks = [
+            t
+            for t, on in (("rot", self.rotation_classes), ("jig", self.jigsaw_permutations))
+            if on
+        ]
         if len(tasks) == 2:
             inputs = {"rot": views[0], "jig": views[-1]}
         else:
@@ -209,15 +257,22 @@ class PretextLightningModule(SSLLightningModule):
             total = total + weight * loss
             self.log(f"{stage}/{name}_loss", loss, on_step=False, on_epoch=True, sync_dist=True)
             self.log(f"{stage}/{name}_acc", acc, on_step=False, on_epoch=True, sync_dist=True)
-        self.log(f"{stage}/loss", total, on_step=stage == "train", on_epoch=True, prog_bar=True,
-                 sync_dist=True)
+        self.log(
+            f"{stage}/loss",
+            total,
+            on_step=stage == "train",
+            on_epoch=True,
+            prog_bar=True,
+            sync_dist=True,
+        )
         return total
 
     def training_step(self, batch: dict[str, Any], batch_idx: int) -> torch.Tensor:
         return self._step(batch, "train", None)
 
-    def validation_step(self, batch: dict[str, Any], batch_idx: int,
-                        dataloader_idx: int = 0) -> torch.Tensor:
+    def validation_step(
+        self, batch: dict[str, Any], batch_idx: int, dataloader_idx: int = 0
+    ) -> torch.Tensor:
         """Score fixed pseudo labels: a generator seeded per validation batch."""
         first = self._views(batch)[0]
         seed = 4242 + 1_000_003 * dataloader_idx + 7919 * batch_idx

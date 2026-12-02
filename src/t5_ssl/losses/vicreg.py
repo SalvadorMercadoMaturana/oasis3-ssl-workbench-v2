@@ -131,7 +131,10 @@ class VICRegLoss(BaseSSLLoss):
             return self._forward_fp32(z1, z2, queue)
 
     def _forward_fp32(
-        self, z1: torch.Tensor, z2: torch.Tensor, queue: torch.Tensor | None,
+        self,
+        z1: torch.Tensor,
+        z2: torch.Tensor,
+        queue: torch.Tensor | None,
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         # 1. Invariance loss
         sim_loss = self._invariance_loss(z1, z2)
@@ -151,9 +154,7 @@ class VICRegLoss(BaseSSLLoss):
 
         # Total weighted loss
         total_loss = (
-            self.sim_coeff * sim_loss
-            + self.var_coeff * var_loss
-            + self.cov_coeff * cov_loss
+            self.sim_coeff * sim_loss + self.var_coeff * var_loss + self.cov_coeff * cov_loss
         )
 
         metrics = {

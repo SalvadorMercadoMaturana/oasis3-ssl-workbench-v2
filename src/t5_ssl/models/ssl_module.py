@@ -83,13 +83,14 @@ class SSLLightningModule(L.LightningModule):
     gpu_elastic: dict | None = None
     # {"num_control_points", "max_displacement", "locked_borders"}: training views arrive
     # as whole cached cubes; TorchIO's elastic deformation runs here on the GPU, then the
-    # central ``crop_size`` cube (t5_ssl.data.roi3d.finish_deferred_views); None = off.
+    # central ``crop_size`` cube (t5_ssl.data.views3d.finish_deferred_views); None = off.
     tio_gpu_elastic: dict | None = None
     crop_size: int = 32
     # Backbone BatchNorm with frozen statistics: recalibrated once on the training
     # views (``bn_calibration_batches``, None = one epoch) when training starts,
     # then held in eval mode for the whole run, so the encoder normalizes the same
-    # way in training and evaluation (gamma/beta still learn).
+    # way in training and evaluation (gamma/beta still learn). 0 = no recalibration:
+    # the encoder keeps the statistics it starts with (e.g. a pretrained checkpoint's).
     freeze_backbone_bn: bool = False
     bn_calibration_batches: int | None = None
 
@@ -106,8 +107,16 @@ class SSLLightningModule(L.LightningModule):
     ) -> None:
         super().__init__()
         self.save_hyperparameters(
-            ignore=["backbone", "projector", "loss_fn", "predictor", "patch_head",
-                   "recon_head", "mae_loss_fn", "vicreg_loss_fn"]
+            ignore=[
+                "backbone",
+                "projector",
+                "loss_fn",
+                "predictor",
+                "patch_head",
+                "recon_head",
+                "mae_loss_fn",
+                "vicreg_loss_fn",
+            ]
         )
 
         self.backbone = backbone
@@ -184,8 +193,9 @@ class SSLLightningModule(L.LightningModule):
 
         return total_loss
 
-    def validation_step(self, batch: dict[str, Any], batch_idx: int,
-                        dataloader_idx: int = 0) -> torch.Tensor:
+    def validation_step(
+        self, batch: dict[str, Any], batch_idx: int, dataloader_idx: int = 0
+    ) -> torch.Tensor:
         """Execute a validation evaluation step.
 
         Parameters
@@ -223,10 +233,17 @@ class SSLLightningModule(L.LightningModule):
         return [{"params": self.trainable_parameters(), "weight_decay": self.weight_decay}]
 
     def _backbone_norms(self) -> list[nn.Module]:
-        encoders = [getattr(self, name, None) for name in
-                    ("backbone", "target_backbone", "teacher_backbone")]
-        return [m for enc in encoders if enc is not None for m in enc.modules()
-                if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+        encoders = [
+            getattr(self, name, None)
+            for name in ("backbone", "target_backbone", "teacher_backbone")
+        ]
+        return [
+            m
+            for enc in encoders
+            if enc is not None
+            for m in enc.modules()
+            if isinstance(m, nn.modules.batchnorm._BatchNorm)
+        ]
 
     def train(self, mode: bool = True) -> SSLLightningModule:
         """Switch modes, keeping the backbone BatchNorm frozen when requested."""
@@ -239,8 +256,9 @@ class SSLLightningModule(L.LightningModule):
     @torch.no_grad()
     def _calibrate_backbone_bn(self) -> None:
         """Recompute the online backbone's BatchNorm statistics on training views."""
-        norms = [m for m in self.backbone.modules()
-                 if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+        norms = [
+            m for m in self.backbone.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)
+        ]
         if not norms:
             return
         momenta = [m.momentum for m in norms]
@@ -254,7 +272,8 @@ class SSLLightningModule(L.LightningModule):
             if i >= limit:
                 break
             batch = self.on_after_batch_transfer(
-                self.transfer_batch_to_device(batch, self.device, 0), 0)
+                self.transfer_batch_to_device(batch, self.device, 0), 0
+            )
             images = batch["image"]
             for view in images if isinstance(images, list | tuple) else [images]:
                 self.backbone(view)
@@ -264,13 +283,15 @@ class SSLLightningModule(L.LightningModule):
         for target_name in ("target_backbone", "teacher_backbone"):
             target = getattr(self, target_name, None)
             if target is not None:
-                for source, destination in zip(self.backbone.buffers(), target.buffers(),
-                                               strict=True):
+                for source, destination in zip(
+                    self.backbone.buffers(), target.buffers(), strict=True
+                ):
                     destination.copy_(source)
 
     def on_train_start(self) -> None:
         if self.freeze_backbone_bn:
-            self._calibrate_backbone_bn()
+            if self.bn_calibration_batches != 0:
+                self._calibrate_backbone_bn()
             self.train(True)
 
     # ---- validation on augmented views (augmentation.val_views=train)
@@ -294,8 +315,9 @@ class SSLLightningModule(L.LightningModule):
     def on_validation_epoch_start(self) -> None:
         self._val_batches = {}
 
-    def on_validation_batch_start(self, batch: Any, batch_idx: int,
-                                  dataloader_idx: int = 0) -> None:
+    def on_validation_batch_start(
+        self, batch: Any, batch_idx: int, dataloader_idx: int = 0
+    ) -> None:
         self._val_stage = "val" if dataloader_idx == 0 else "trainval"
 
     def on_validation_epoch_end(self) -> None:
@@ -319,19 +341,34 @@ class SSLLightningModule(L.LightningModule):
             return batch
         generator = None
         if not self.training and self.augment_val and (self.gpu_elastic or self.tio_gpu_elastic):
-            first = batch["image"][0] if isinstance(batch["image"], list | tuple) else batch["image"]
+            first = (
+                batch["image"][0] if isinstance(batch["image"], list | tuple) else batch["image"]
+            )
             generator = self._val_generator(first.device, dataloader_idx)
         if self.gpu_elastic and (self.training or generator is not None):
             from t5_ssl.data.gpu_augment import elastic_deform
-            batch["image"] = _map_views(batch["image"], lambda view: (
-                elastic_deform(view, **self.gpu_elastic, generator=generator)
-                if view.ndim == 5 else view))
+
+            batch["image"] = _map_views(
+                batch["image"],
+                lambda view: (
+                    elastic_deform(view, **self.gpu_elastic, generator=generator)
+                    if view.ndim == 5
+                    else view
+                ),
+            )
         if self.tio_gpu_elastic:
-            from t5_ssl.data.roi3d import finish_deferred_views
-            batch["image"] = _map_views(batch["image"], lambda view: (
-                finish_deferred_views(view, self.tio_gpu_elastic, self.crop_size,
-                                      generator=generator)
-                if view.ndim == 5 and view.shape[-1] != self.crop_size else view))
+            from t5_ssl.data.views3d import finish_deferred_views
+
+            batch["image"] = _map_views(
+                batch["image"],
+                lambda view: (
+                    finish_deferred_views(
+                        view, self.tio_gpu_elastic, self.crop_size, generator=generator
+                    )
+                    if view.ndim == 5 and view.shape[-1] != self.crop_size
+                    else view
+                ),
+            )
         if self.input_memory_format is not None:
             batch["image"] = _map_views(batch["image"], self._to_input_memory_format)
         return batch
@@ -381,8 +418,11 @@ class SSLLightningModule(L.LightningModule):
         # Lightning refuses gradient clipping with fused optimizers (DINOv2 clips at
         # 3.0); those keep the multi-tensor `foreach` kernels instead.
         clips = bool(self._trainer is not None and self._trainer.gradient_clip_val)
-        fused = self.fused_optimizer and not clips and all(
-            p.is_cuda for group in groups for p in group["params"])
+        fused = (
+            self.fused_optimizer
+            and not clips
+            and all(p.is_cuda for group in groups for p in group["params"])
+        )
         optimizer = torch.optim.AdamW(
             groups,
             lr=self.lr,
@@ -400,8 +440,9 @@ class SSLLightningModule(L.LightningModule):
             # Cosine decay, clamped so epochs beyond max_epochs (e.g. a
             # trainer ceiling raised past the schedule horizon) hold at the
             # fully-decayed floor instead of the cosine wrapping back up.
-            progress = min(1.0, float(epoch - warmup_epochs) /
-                          float(max(1, max_epochs - warmup_epochs)))
+            progress = min(
+                1.0, float(epoch - warmup_epochs) / float(max(1, max_epochs - warmup_epochs))
+            )
             cosine_decay = 0.5 * (1.0 + math.cos(math.pi * progress))
             decayed = (1.0 - self.min_lr / self.lr) * cosine_decay + self.min_lr / self.lr
             return max(0.0, decayed)

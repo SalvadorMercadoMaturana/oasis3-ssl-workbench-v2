@@ -58,9 +58,11 @@ def to_torchvision(state: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
 def load_release_features(features: nn.Sequential, variant: str, weights: str) -> None:
     """Load the ``weights`` release checkpoint of ``variant`` into torchvision ``features``."""
     if (variant, weights) not in URLS:
-        raise ValueError(f"no ConvNeXt release weights {weights!r} for {variant!r}; "
-                         f"available: {sorted(URLS)}")
+        raise ValueError(
+            f"no ConvNeXt release weights {weights!r} for {variant!r}; available: {sorted(URLS)}"
+        )
     # weights_only: a downloaded file is never unpickled as arbitrary objects
-    state = torch.hub.load_state_dict_from_url(URLS[variant, weights], map_location="cpu",
-                                               weights_only=True)
+    state = torch.hub.load_state_dict_from_url(
+        URLS[variant, weights], map_location="cpu", weights_only=True
+    )
     features.load_state_dict(to_torchvision(state.get("model", state)), strict=True)

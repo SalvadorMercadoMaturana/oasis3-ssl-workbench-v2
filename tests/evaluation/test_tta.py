@@ -4,7 +4,7 @@ import pytest
 import torch
 from torch import nn
 
-from t5_ssl.data.roi3d import ROIEval3D
+from t5_ssl.data.views3d import ROIEval3D
 from t5_ssl.evaluation.tta import ShiftTTA, offsets, tta_transform
 
 
@@ -32,11 +32,12 @@ def test_centre_crop_of_the_wide_cube_is_the_usual_probe_input() -> None:
 
 
 def test_shift_tta_averages_the_seven_crops() -> None:
-    cube = torch.arange(2 * 38 ** 3, dtype=torch.float32).reshape(1, 2, 38, 38, 38)
+    cube = torch.arange(2 * 38**3, dtype=torch.float32).reshape(1, 2, 38, 38, 38)
     wide = tta_transform(32, 2)(cube[0]).unsqueeze(0)
     out = ShiftTTA(Corner(), 32, 2)(wide)
-    expected = torch.stack([Corner()(wide[:, :, a:a + 32, b:b + 32, c:c + 32])
-                            for a, b, c in offsets(2)]).mean(dim=0)
+    expected = torch.stack(
+        [Corner()(wide[:, :, a : a + 32, b : b + 32, c : c + 32]) for a, b, c in offsets(2)]
+    ).mean(dim=0)
     torch.testing.assert_close(out, expected)
     assert ShiftTTA(Corner(), 32, 2).out_dim == 2
 

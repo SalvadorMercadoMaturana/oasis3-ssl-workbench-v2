@@ -61,8 +61,10 @@ METHODS = {
     "dino": ("DINOv2", "dinov2_b64_k256__elastic_tio_gpu"),
     "pretext": ("Rotación", "pretext_rot4_h2048__geo"),
 }
-REFERENCES = {"convnext_tiny": "3D cubos hipocampo (actual)",
-              "cnx2d_cor_x3_s2": "2D cortes coronales hipocampo"}
+REFERENCES = {
+    "convnext_tiny": "3D cubos hipocampo (actual)",
+    "cnx2d_cor_x3_s2": "2D cortes coronales hipocampo",
+}
 REF_NAME = f"convnext_tiny ({REFERENCES['convnext_tiny']})"
 
 
@@ -75,8 +77,9 @@ def probes(run: Path) -> dict[str, dict]:
     result = json.loads((run / "result.json").read_text(encoding="utf-8").splitlines()[0])
     out = {"centro": result["protocol_v2"]}
     extra = [result["multislice"]] if result.get("multislice") else []
-    extra += [json.loads(p.read_text(encoding="utf-8"))
-              for p in sorted(run.glob("multislice_*.json"))]
+    extra += [
+        json.loads(p.read_text(encoding="utf-8")) for p in sorted(run.glob("multislice_*.json"))
+    ]
     for doc in extra:
         out[probe_label(doc["offsets"])] = doc["protocol_v2"]
     for doc in out.values():
@@ -122,7 +125,7 @@ def ssl_rows() -> dict[str, dict[str, dict]]:
     """``{ingestion + probe: {method: ensemble}}`` of the brain2d runs and the references."""
     found: dict[str, dict[str, dict]] = {}
     for tag in sorted(p.name for p in RUNS.glob("tri_*f0") if not p.name.startswith("tri_init")):
-        variant = tag[len("tri_"):-len("_f0")] if tag != "tri_f0" else ""
+        variant = tag[len("tri_") : -len("_f0")] if tag != "tri_f0" else ""
         for key, (_, base) in METHODS.items():
             for p in (RUNS / tag).glob(f"{base}__bb*__roibrain2d_s*"):
                 bb = backbone_of(p.name)
@@ -139,16 +142,21 @@ def ssl_rows() -> dict[str, dict[str, dict]]:
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
-    lines = ["# Ingesta 2D multiplano (cerebro completo) — pliegue 0, semilla 1", "",
-             "Protocolo v2. CV representativa (702 sujetos) y test del split_deploy. "
-             "comp. = (AUROC + AUPR + F1-macro) / 3. Probe `centro`: los 3 planos por el "
-             "centro de masa; `k cortes ±m`: embeddings promediados sobre k cortes por plano "
-             "hasta m del centro. Δ = bootstrap pareado contra la ingesta 3D actual "
-             "(IC 95 %; * = excluye 0).", "",
-             "## 1. Encoder congelado (sin SSL)", "",
-             "| Ingesta, probe | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
-             "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. | Δ test comp. |",
-             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|"]
+    lines = [
+        "# Ingesta 2D multiplano (cerebro completo) — pliegue 0, semilla 1",
+        "",
+        "Protocolo v2. CV representativa (702 sujetos) y test del split_deploy. "
+        "comp. = (AUROC + AUPR + F1-macro) / 3. Probe `centro`: los 3 planos por el "
+        "centro de masa; `k cortes ±m`: embeddings promediados sobre k cortes por plano "
+        "hasta m del centro. Δ = bootstrap pareado contra la ingesta 3D actual "
+        "(IC 95 %; * = excluye 0).",
+        "",
+        "## 1. Encoder congelado (sin SSL)",
+        "",
+        "| Ingesta, probe | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
+        "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. | Δ test comp. |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|",
+    ]
     frozen = frozen_rows()
     ref = frozen.get(REF_NAME)
     summary: dict = {"frozen": {}, "ssl": {}}
@@ -161,26 +169,45 @@ def main() -> None:
         summary["frozen"][name] = {"cv": e["cv_rep"], "test": e["test"]}
     found = ssl_rows()
     refs = found.get(REF_NAME, {})
-    lines += ["", "## 2. Los cuatro métodos SSL", "",
-              "| Ingesta, probe | " + " | ".join(f"{METHODS[k][0]} CV / test" for k in METHODS)
-              + " | media CV comp. | **media test comp.** |",
-              "|---|" + "---|" * len(METHODS) + "---:|---:|"]
-    order = sorted(found, key=lambda n: -np.mean([e["cv_rep"]["mean3"]
-                                                  for e in found[n].values()]))
+    lines += [
+        "",
+        "## 2. Los cuatro métodos SSL",
+        "",
+        "| Ingesta, probe | "
+        + " | ".join(f"{METHODS[k][0]} CV / test" for k in METHODS)
+        + " | media CV comp. | **media test comp.** |",
+        "|---|" + "---|" * len(METHODS) + "---:|---:|",
+    ]
+    order = sorted(
+        found, key=lambda n: -np.mean([e["cv_rep"]["mean3"] for e in found[n].values()])
+    )
     for name in order:
-        cells = [f"{found[name][k]['cv_rep']['mean3']:.3f} / {found[name][k]['test']['mean3']:.3f}"
-                 if k in found[name] else "—" for k in METHODS]
+        cells = [
+            f"{found[name][k]['cv_rep']['mean3']:.3f} / {found[name][k]['test']['mean3']:.3f}"
+            if k in found[name]
+            else "—"
+            for k in METHODS
+        ]
         cv = np.mean([e["cv_rep"]["mean3"] for e in found[name].values()])
         te = np.mean([e["test"]["mean3"] for e in found[name].values()])
         n = len(found[name])
-        lines.append(f"| `{name}` | " + " | ".join(cells)
-                     + f" | {cv:.3f}{'' if n == 4 else f' ({n})'} | **{te:.3f}** |")
-        summary["ssl"][name] = {k: {"cv": e["cv_rep"], "test": e["test"], "minutes": e["minutes"]}
-                                for k, e in found[name].items()}
-    lines += ["", "### Detalle por método", "",
-              "| Método | Ingesta, probe | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
-              "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. | Δ test comp. | min |",
-              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---:|"]
+        lines.append(
+            f"| `{name}` | "
+            + " | ".join(cells)
+            + f" | {cv:.3f}{'' if n == 4 else f' ({n})'} | **{te:.3f}** |"
+        )
+        summary["ssl"][name] = {
+            k: {"cv": e["cv_rep"], "test": e["test"], "minutes": e["minutes"]}
+            for k, e in found[name].items()
+        }
+    lines += [
+        "",
+        "### Detalle por método",
+        "",
+        "| Método | Ingesta, probe | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
+        "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. | Δ test comp. | min |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---:|",
+    ]
     for key in METHODS:
         for name in order:
             e = found[name].get(key)
@@ -191,12 +218,15 @@ def main() -> None:
                 dc = fmt_delta(ri.cv_delta(e, refs[key])["mean3"])
                 dt = fmt_delta(ri.test_delta(e, refs[key])["mean3"])
             minutes = "/".join(f"{m:.0f}" for m in e["minutes"] if m is not None) or "—"
-            lines.append(f"| {METHODS[key][0]} | `{name}` | {ri.cell(e, 'cv_rep')} | "
-                         f"{ri.cell(e, 'test')} | {dc} | {dt} | {minutes} |")
+            lines.append(
+                f"| {METHODS[key][0]} | `{name}` | {ri.cell(e, 'cv_rep')} | "
+                f"{ri.cell(e, 'test')} | {dc} | {dt} | {minutes} |"
+            )
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (OUT / "summary.json").write_text(json.dumps(summary, indent=1, default=float) + "\n",
-                                      encoding="utf-8")
+    (OUT / "summary.json").write_text(
+        json.dumps(summary, indent=1, default=float) + "\n", encoding="utf-8"
+    )
     print("\n".join(lines))
 
 

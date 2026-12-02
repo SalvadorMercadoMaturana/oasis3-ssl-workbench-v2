@@ -41,29 +41,23 @@ import csv
 import json
 import math
 import random
-import re
-from collections import Counter, defaultdict
+import sys
+from collections import defaultdict
 from pathlib import Path
 
-import numpy as np
-from make_split_361_63_84 import allocate
-
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+from t5_ssl.data.splits import OASIS_SUBJECT, allocate, visit_day, write_split  # noqa: E402
+from t5_ssl.recipes import MANIFEST  # noqa: E402
+
 SPLIT361 = ROOT / "campaign_ssl3d_runpod/split_361_63_84/manifest.csv"
-ORIGINAL = ROOT / "campaign_full50_pretrained_balanced/train_sessions_eval_primary_balanced.csv"
+ORIGINAL = ROOT / MANIFEST  # the balanced manifest every split re-partitions
 CLINICAL = ROOT / "data/dementia/mni-dataset.csv"
 CACHE_META = ROOT / "data/roi3d/hippo_s32.json"
-IMBALANCE = 6          # HC per AD in test + test_imb
-RATIO = 1.25           # labeled HC per AD in split_agematch train/val
+IMBALANCE = 6  # HC per AD in test + test_imb
+RATIO = 1.25  # labeled HC per AD in split_agematch train/val
 BIN_YEARS = 2.5
 VAL_AD = 24
-SUBJECT = re.compile(r"^(sub-OAS3\d+)")
-DAY = re.compile(r"d(\d+)$")
-FIELDS = ["split", "subject", "idx", "session", "group", "primary", "labeled"]
-
-
-def day(session: str) -> int:
-    return int(DAY.search(session).group(1))
 
 
 def main() -> None:
@@ -71,13 +65,16 @@ def main() -> None:
     parser.add_argument("--out", default="campaign_ssl3d_runpod")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    clinical = [r for r in csv.DictReader(CLINICAL.open(encoding="utf-8"))
-                if r["study_name"].strip().upper() == "OASIS3"]
+    clinical = [
+        r
+        for r in csv.DictReader(CLINICAL.open(encoding="utf-8"))
+        if r["study_name"].strip().upper() == "OASIS3"
+    ]
     by_idx = {r["idx"]: r for r in clinical}
     csv_sessions: dict[str, list[dict]] = defaultdict(list)
     groups: dict[str, set[str]] = defaultdict(set)
     for row in clinical:
-        subject = SUBJECT.match(row["original_code"]).group(1)
+        subject = OASIS_SUBJECT.match(row["original_code"]).group(1)
         csv_sessions[subject].append(row)
         groups[subject].add(row["group"].strip().upper())
 
@@ -87,10 +84,15 @@ def main() -> None:
         return only if len(values) == 1 and only in ("AD", "HC") else "OTHER"
 
     def row_of(split: str, clinical_row: dict, primary: str, labeled: str = "1") -> dict:
-        return {"split": split, "subject": SUBJECT.match(clinical_row["original_code"]).group(1),
-                "idx": clinical_row["idx"], "session": clinical_row["original_code"],
-                "group": clinical_row["group"].strip().upper(), "primary": primary,
-                "labeled": labeled}
+        return {
+            "split": split,
+            "subject": OASIS_SUBJECT.match(clinical_row["original_code"]).group(1),
+            "idx": clinical_row["idx"],
+            "session": clinical_row["original_code"],
+            "group": clinical_row["group"].strip().upper(),
+            "primary": primary,
+            "labeled": labeled,
+        }
 
     split361 = list(csv.DictReader(SPLIT361.open(encoding="utf-8")))
     original: dict[str, list[dict]] = defaultdict(list)
@@ -104,8 +106,12 @@ def main() -> None:
         if subject in eval_row:
             return by_idx[eval_row[subject]["idx"]]
         primary = [by_idx[r["idx"]] for r in original.get(subject, []) if r["primary"] == "1"]
-        rows = primary or [by_idx[r["idx"]] for r in original.get(subject, [])] or csv_sessions[subject]
-        return min(rows, key=lambda r: day(r["original_code"]))
+        rows = (
+            primary
+            or [by_idx[r["idx"]] for r in original.get(subject, [])]
+            or csv_sessions[subject]
+        )
+        return min(rows, key=lambda r: visit_day(r["original_code"]))
 
     def age(subject: str) -> float:
         return float(eval_session(subject)["age"])
@@ -130,14 +136,21 @@ def main() -> None:
 
     # ---- split_361_imb
     base = [{**row, "labeled": "1"} for row in split361]
-    write(ROOT / args.out / "split_361_imb", base + imb_rows, label, age,
-          "Split 361/63/84 + test desbalanceado", [
-              "Train y validación idénticos al split 361/63/84; `test` igual (43 HC + 41 AD). "
-              f"`test_imb` agrega {len(imb)} HC de OASIS3 no usados antes, emparejados por edad con "
-              "los HC de test (vecino más cercano sin reemplazo, semilla "
-              f"{args.seed}): test + test_imb = {len(test_ad)} AD + {len(test_hc) + len(imb)} HC "
-              f"(1:{IMBALANCE}).",
-              "Generado con `scripts/2_splits/make_split_imbalanced.py`."])
+    write_split(
+        ROOT / args.out / "split_361_imb",
+        base + imb_rows,
+        label,
+        age,
+        "Split 361/63/84 + test desbalanceado",
+        [
+            "Train y validación idénticos al split 361/63/84; `test` igual (43 HC + 41 AD). "
+            f"`test_imb` agrega {len(imb)} HC de OASIS3 no usados antes, emparejados por edad con "
+            "los HC de test (vecino más cercano sin reemplazo, semilla "
+            f"{args.seed}): test + test_imb = {len(test_ad)} AD + {len(test_hc) + len(imb)} HC "
+            f"(1:{IMBALANCE}).",
+            "Generado con `scripts/2_splits/make_split_imbalanced.py`.",
+        ],
+    )
 
     # ---- split_agematch: everything that is not test re-drawn.
     held = set(test_hc) | set(test_ad) | set(imb)
@@ -177,72 +190,45 @@ def main() -> None:
         flag = "1" if subject in labeled else "0"
         if subject in original:  # cached sessions of the balanced manifest
             first = eval_session(subject)["idx"]
-            rows += [row_of("train", by_idx[r["idx"]], "1" if r["idx"] == first else "0", flag)
-                     for r in original[subject]]
+            rows += [
+                row_of("train", by_idx[r["idx"]], "1" if r["idx"] == first else "0", flag)
+                for r in original[subject]
+            ]
         elif flag == "1":  # new labeled HC: one session, like the HC/AD of the manifest
             rows.append(row_of("train", eval_session(subject), "1", flag))
         else:  # new SSL-only subject: every session
             first = eval_session(subject)["idx"]
-            rows += [row_of("train", r, "1" if r["idx"] == first else "0", flag)
-                     for r in sorted(csv_sessions[subject], key=lambda r: day(r["original_code"]))]
+            rows += [
+                row_of("train", r, "1" if r["idx"] == first else "0", flag)
+                for r in sorted(csv_sessions[subject], key=lambda r: visit_day(r["original_code"]))
+            ]
     rows += [{**row, "labeled": "1"} for row in split361 if row["split"] == "test"] + imb_rows
     out = ROOT / args.out / "split_agematch"
-    write(out, rows, label, age, "Split emparejado por edad 55/45 + test desbalanceado", [
-        "Test y test_imb idénticos a `split_361_imb`. Train/val re-sorteados con todos los demás "
-        f"sujetos OASIS3 ({len(ad_pool)} AD, {len(hc_pool)} HC, "
-        f"{len(pool) - len(ad_pool) - len(hc_pool)} otros): AD y HC con etiqueta emparejados por "
-        f"edad en tramos de {BIN_YEARS} años a HC:AD = {RATIO} (55/45); los AD/HC sobrantes y los "
-        "otros quedan en train como sujetos solo-SSL (`labeled=0`: ningún probe ni modelo "
-        "supervisado ve su diagnóstico).",
-        f"Validación: {VAL_AD} AD + {round(RATIO * VAL_AD)} HC con etiqueta, proporcional por tramo "
-        "de edad. Sesiones: los sujetos del manifiesto balanceado original conservan sus sesiones "
-        "cacheadas; los HC nuevos con etiqueta, una (la primera); los nuevos solo-SSL, todas.",
-        "Generado con `scripts/2_splits/make_split_imbalanced.py`."])
+    write_split(
+        out,
+        rows,
+        label,
+        age,
+        "Split emparejado por edad 55/45 + test desbalanceado",
+        [
+            "Test y test_imb idénticos a `split_361_imb`. Train/val re-sorteados con todos los demás "
+            f"sujetos OASIS3 ({len(ad_pool)} AD, {len(hc_pool)} HC, "
+            f"{len(pool) - len(ad_pool) - len(hc_pool)} otros): AD y HC con etiqueta emparejados por "
+            f"edad en tramos de {BIN_YEARS} años a HC:AD = {RATIO} (55/45); los AD/HC sobrantes y los "
+            "otros quedan en train como sujetos solo-SSL (`labeled=0`: ningún probe ni modelo "
+            "supervisado ve su diagnóstico).",
+            f"Validación: {VAL_AD} AD + {round(RATIO * VAL_AD)} HC con etiqueta, proporcional por tramo "
+            "de edad. Sesiones: los sujetos del manifiesto balanceado original conservan sus sesiones "
+            "cacheadas; los HC nuevos con etiqueta, una (la primera); los nuevos solo-SSL, todas.",
+            "Generado con `scripts/2_splits/make_split_imbalanced.py`.",
+        ],
+    )
     cached = set(json.loads(CACHE_META.read_text(encoding="utf-8"))["idx"])
     new_sessions = sorted({r["idx"] for r in rows} - cached)
     (out / "new_sessions.txt").write_text("\n".join(new_sessions) + "\n", encoding="utf-8")
-    print(f"{len(new_sessions)} sessions missing from the ROI caches -> {out / 'new_sessions.txt'}")
-
-
-def write(out: Path, rows: list[dict], label, age, title: str, notes: list[str]) -> None:
-    """Manifest, leakage checks and the balance table (SPLIT.md + split.json)."""
-    from scipy.stats import ks_2samp
-    subjects: dict[str, set[str]] = defaultdict(set)
-    for row in rows:
-        subjects[row["split"]].add(row["subject"])
-    names = list(subjects)
-    assert not any(subjects[a] & subjects[b] for a in names for b in names if a < b), "leakage"
-    assert len({r["idx"] for r in rows}) == len(rows), "duplicated session"
-    out.mkdir(parents=True, exist_ok=True)
-    with (out / "manifest.csv").open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=FIELDS)
-        writer.writeheader()
-        writer.writerows(rows)
-    labeled = {r["subject"]: r["labeled"] for r in rows}
-    lines = [f"# {title}", "", *[n + "\n" for n in notes],
-             "| Split | Sujetos | HC etiq. | AD etiq. | Solo SSL (HC/AD/otros) | Sesiones | "
-             "Edad HC (media ± DE) | Edad AD | KS edad HC vs AD (p) |",
-             "|---|---:|---:|---:|---|---:|---:|---:|---:|"]
-    summary = {}
-    for split in ("train", "val", "test", "test_imb"):
-        subs = sorted(subjects.get(split, ()))
-        if not subs:
-            continue
-        on = [s for s in subs if labeled[s] == "1"]
-        off = Counter(label(s) for s in subs if labeled[s] == "0" or label(s) == "OTHER")
-        ages = {d: [age(s) for s in on if label(s) == d] for d in ("HC", "AD")}
-        cell = {d: f"{np.mean(a):.1f} ± {np.std(a):.1f}" if a else "—" for d, a in ages.items()}
-        p = ks_2samp(ages["HC"], ages["AD"]).pvalue if ages["HC"] and ages["AD"] else float("nan")
-        lines.append(f"| {split} | {len(subs)} | {len(ages['HC'])} | {len(ages['AD'])} | "
-                     f"{off['HC']}/{off['AD']}/{off['OTHER']} | "
-                     f"{sum(r['split'] == split for r in rows)} | {cell['HC']} | {cell['AD']} | "
-                     f"{p:.3f} |")
-        summary[split] = {"subjects": len(subs), "hc": len(ages["HC"]), "ad": len(ages["AD"]),
-                          "ssl_only": dict(off), "age_hc": ages["HC"], "age_ad": ages["AD"]}
-    lines += ["", "Ningún sujeto ni sesión aparece en dos splits; edad de la sesión evaluada.", ""]
-    (out / "SPLIT.md").write_text("\n".join(lines), encoding="utf-8")
-    (out / "split.json").write_text(json.dumps(summary) + "\n", encoding="utf-8")
-    print("\n".join(lines))
+    print(
+        f"{len(new_sessions)} sessions missing from the ROI caches -> {out / 'new_sessions.txt'}"
+    )
 
 
 if __name__ == "__main__":

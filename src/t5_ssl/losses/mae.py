@@ -20,7 +20,10 @@ class SimMIMLoss(nn.Module):
     """Mean squared pixel-reconstruction error restricted to masked patches."""
 
     def forward(
-        self, pred: torch.Tensor, target: torch.Tensor, mask: torch.Tensor,
+        self,
+        pred: torch.Tensor,
+        target: torch.Tensor,
+        mask: torch.Tensor,
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """Compute masked and (diagnostic) visible reconstruction error.
 

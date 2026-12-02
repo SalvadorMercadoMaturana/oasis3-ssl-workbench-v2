@@ -37,25 +37,29 @@ def rescore(run: Path, offsets: list[int], name: str) -> dict:
     import torch
     import train as entry
 
-    from t5_ssl.data.roi3d import probe_transform
+    from t5_ssl.data.views3d import probe_transform
     from t5_ssl.evaluation.run_scoring import score_multislice
     from t5_ssl.train import build_backbone, build_datamodule
+
     saved = torch.load(run / "encoder.pt", map_location="cpu", weights_only=True)
-    cfg = entry.compose([o for o in saved["overrides"]
-                         if not o.startswith(("++log_root", "++run_name"))])
+    cfg = entry.compose(
+        [o for o in saved["overrides"] if not o.startswith(("++log_root", "++run_name"))]
+    )
     if str(cfg.data.get("source", "")) != "brain2d":
         raise ValueError(f"{run}: not a brain2d run")
     clean = probe_transform(cfg)
     dm = build_datamodule(cfg, clean, clean)
     dm.setup()
     encoder = build_backbone(cfg)
-    encoder.load_state_dict({k: v.float() if v.is_floating_point() else v
-                             for k, v in saved["state"].items()})
+    encoder.load_state_dict(
+        {k: v.float() if v.is_floating_point() else v for k, v in saved["state"].items()}
+    )
     start = time.time()
     doc = score_multislice(encoder.float().eval(), dm, cfg, offsets)
     doc["name"], doc["minutes"] = name, (time.time() - start) / 60
-    (run / f"multislice_{name}.json").write_text(json.dumps(doc, default=_plain) + "\n",
-                                                encoding="utf-8")
+    (run / f"multislice_{name}.json").write_text(
+        json.dumps(doc, default=_plain) + "\n", encoding="utf-8"
+    )
     return doc
 
 
@@ -72,8 +76,11 @@ def main() -> None:
     for run in runs:
         doc = rescore(run, offsets, args.name)
         cv, te = doc["protocol_v2"]["cv_rep"], doc["protocol_v2"]["test"]
-        print(f"{run.name} {args.name}: CV {cv['mean3']:.3f} test {te['mean3']:.3f} "
-              f"({doc['minutes']:.1f} min)", flush=True)
+        print(
+            f"{run.name} {args.name}: CV {cv['mean3']:.3f} test {te['mean3']:.3f} "
+            f"({doc['minutes']:.1f} min)",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

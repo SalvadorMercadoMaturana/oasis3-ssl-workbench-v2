@@ -8,8 +8,9 @@ from t5_ssl.models.backbones.vit import ViTBackbone
 
 
 def _tiny(pool: str = "cls") -> ViTBackbone:
-    return ViTBackbone(in_channels=1, image_size=16, patch_size=4, embed_dim=16,
-                       depth=1, num_heads=2, pool=pool)
+    return ViTBackbone(
+        in_channels=1, image_size=16, patch_size=4, embed_dim=16, depth=1, num_heads=2, pool=pool
+    )
 
 
 def test_default_pool_matches_cls_token():

@@ -26,8 +26,11 @@ class TinyBackbone(nn.Module):
 
 def _make_model(queue_size: int = 0) -> VICRegLightningModule:
     return VICRegLightningModule(
-        backbone=TinyBackbone(), projector=MLPProjector(8, 16, 8, num_layers=2, use_bn=False),
-        loss_fn=VICRegLoss(), max_epochs=1, queue_size=queue_size,
+        backbone=TinyBackbone(),
+        projector=MLPProjector(8, 16, 8, num_layers=2, use_bn=False),
+        loss_fn=VICRegLoss(),
+        max_epochs=1,
+        queue_size=queue_size,
     )
 
 

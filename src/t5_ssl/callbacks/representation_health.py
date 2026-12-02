@@ -56,11 +56,17 @@ class RepresentationHealthCallback(L.Callback):
     """
 
     def __init__(
-        self, main_dataset: Dataset, output_dir: str | Path, *,
-        every_n_epochs: int = 1, batch_size: int = 16,
-        neighbor_dataset: Dataset | None = None, neighbor_group_ids: list[str] | None = None,
+        self,
+        main_dataset: Dataset,
+        output_dir: str | Path,
+        *,
+        every_n_epochs: int = 1,
+        batch_size: int = 16,
+        neighbor_dataset: Dataset | None = None,
+        neighbor_group_ids: list[str] | None = None,
         session_dataset: Dataset | None = None,
-        ages: dict[str, float] | None = None, sexes: dict[str, str] | None = None,
+        ages: dict[str, float] | None = None,
+        sexes: dict[str, str] | None = None,
         groups: dict[str, str] | None = None,
     ) -> None:
         super().__init__()
@@ -89,15 +95,20 @@ class RepresentationHealthCallback(L.Callback):
                 pl_module.log(f"health/{name}", float(value), on_step=False, on_epoch=True)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         (self.output_dir / "representation_health.json").write_text(
-            json.dumps(self.history, indent=2), encoding="utf-8")
+            json.dumps(self.history, indent=2), encoding="utf-8"
+        )
 
     @torch.no_grad()
-    def _embed(self, pl_module: L.LightningModule, dataset: Dataset) -> tuple[np.ndarray, list[str]]:
+    def _embed(
+        self, pl_module: L.LightningModule, dataset: Dataset
+    ) -> tuple[np.ndarray, list[str]]:
         loader = DataLoader(dataset, batch_size=self.batch_size, shuffle=False, num_workers=0)
         device = next(pl_module.backbone.parameters()).device
         embeddings, subjects = [], []
         for batch in loader:
-            image = batch["image"][0] if isinstance(batch["image"], list | tuple) else batch["image"]
+            image = (
+                batch["image"][0] if isinstance(batch["image"], list | tuple) else batch["image"]
+            )
             embeddings.append(pl_module.backbone(image.to(device)).float().cpu().numpy())
             subjects.extend(batch["subject"])
         return np.concatenate(embeddings), subjects
@@ -108,7 +119,9 @@ class RepresentationHealthCallback(L.Callback):
         was_training = backbone.training
         backbone.eval()
         device = next(backbone.parameters()).device
-        loader = DataLoader(self.main_dataset, batch_size=self.batch_size, shuffle=False, num_workers=0)
+        loader = DataLoader(
+            self.main_dataset, batch_size=self.batch_size, shuffle=False, num_workers=0
+        )
         embeddings, subjects = [], []
         pair_h1, pair_h2 = [], []
         for batch in loader:
@@ -133,7 +146,8 @@ class RepresentationHealthCallback(L.Callback):
         }
         if self.groups:
             result["ad_hc_centroid_distance"] = ad_hc_centroid_distance(
-                embeddings, subjects, self.groups)
+                embeddings, subjects, self.groups
+            )
         if pair_h1:
             result.update(positive_vs_random_similarity(torch.cat(pair_h1), torch.cat(pair_h2)))
 
@@ -163,8 +177,9 @@ class RepresentationHealthCallback(L.Callback):
         if self.sexes:
             idx = [i for i, s in enumerate(subjects) if s in self.sexes]
             if len(idx) >= 5:
-                labels = np.array([1 if self.sexes[subjects[i]].lower().startswith("f") else 0
-                                   for i in idx])
+                labels = np.array(
+                    [1 if self.sexes[subjects[i]].lower().startswith("f") else 0 for i in idx]
+                )
                 sex_assoc = binary_association(embeddings[idx], labels)
                 result["sex_accuracy"] = sex_assoc["accuracy"]
                 result["sex_majority_baseline"] = sex_assoc["majority_baseline"]

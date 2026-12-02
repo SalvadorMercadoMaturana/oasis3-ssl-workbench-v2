@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 import torch
 from omegaconf import OmegaConf
 
-from t5_ssl.data.augmentations import EvalTransform, SSLViewTransform
+from t5_ssl.data.views2d import EvalTransform, SSLViewTransform
 from t5_ssl.train import build_datamodule
 
 ROOT = Path(__file__).resolve().parents[2]

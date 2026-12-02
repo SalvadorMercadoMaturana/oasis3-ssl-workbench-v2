@@ -7,15 +7,17 @@ import random
 import numpy as np
 import torch
 
-from t5_ssl.data.roi3d import ROI3DDataset, ROIView3DTransform
+from t5_ssl.data.roi3d import ROI3DDataset
+from t5_ssl.data.views3d import ROIView3DTransform
 from t5_ssl.recipes import overrides
 
 
 def _dataset(view_seed: int | None) -> ROI3DDataset:
     rng = np.random.default_rng(0)
     cubes = {str(i): rng.random((2, 38, 38, 38), dtype=np.float32) for i in range(3)}
-    records = [{"idx": str(i), "subject": f"s{i}", "session": f"d{i}", "group": "HC"}
-               for i in range(3)]
+    records = [
+        {"idx": str(i), "subject": f"s{i}", "session": f"d{i}", "group": "HC"} for i in range(3)
+    ]
     transform = ROIView3DTransform(size=32, degrees=10.0, noise_std=0.05)
     return ROI3DDataset(records, cubes, transform, view_seed=view_seed)
 

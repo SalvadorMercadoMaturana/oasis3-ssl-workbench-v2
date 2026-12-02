@@ -66,19 +66,28 @@ def main() -> None:
         if ref is not None:
             refs[key] = ref
     epochs = sorted({e for docs in found.values() for e in docs})
-    lines = ["# 200 épocas: los cuatro métodos entrenados más tiempo (pliegue 0, semilla 1)", "",
-             "Protocolo v2. Referencia: la corrida de 50 épocas de la misma receta (su "
-             "calendario de lr termina en la época 50). comp. = (AUROC + AUPR + F1-macro) / 3. "
-             "Δ = bootstrap pareado contra la referencia (IC 95 %; * = excluye 0).", "",
-             "## Resumen: comp. CV / test por época", "",
-             "| Método | 50 ép. (ref.) | " + " | ".join(f"ép. {e} de 200" for e in epochs) + " |",
-             "|---|---|" + "---|" * len(epochs)]
+    lines = [
+        "# 200 épocas: los cuatro métodos entrenados más tiempo (pliegue 0, semilla 1)",
+        "",
+        "Protocolo v2. Referencia: la corrida de 50 épocas de la misma receta (su "
+        "calendario de lr termina en la época 50). comp. = (AUROC + AUPR + F1-macro) / 3. "
+        "Δ = bootstrap pareado contra la referencia (IC 95 %; * = excluye 0).",
+        "",
+        "## Resumen: comp. CV / test por época",
+        "",
+        "| Método | 50 ép. (ref.) | " + " | ".join(f"ép. {e} de 200" for e in epochs) + " |",
+        "|---|---|" + "---|" * len(epochs),
+    ]
     summary: dict = {"reference": {}, "runs": {}}
     for key, docs in found.items():
         ref = refs.get(key)
         cells = [f"{ref['cv_rep']['mean3']:.3f} / {ref['test']['mean3']:.3f}" if ref else "—"]
-        cells += [f"{docs[e]['cv_rep']['mean3']:.3f} / {docs[e]['test']['mean3']:.3f}"
-                  if e in docs else "—" for e in epochs]
+        cells += [
+            f"{docs[e]['cv_rep']['mean3']:.3f} / {docs[e]['test']['mean3']:.3f}"
+            if e in docs
+            else "—"
+            for e in epochs
+        ]
         lines.append(f"| {ri.METHODS[key][0]} | " + " | ".join(cells) + " |")
         summary["runs"][key] = {e: {"cv": d["cv_rep"], "test": d["test"]} for e, d in docs.items()}
         if ref:
@@ -86,33 +95,48 @@ def main() -> None:
     means = []
     for e in epochs:
         if all(e in docs for docs in found.values()) and len(found) == len(ri.METHODS):
-            means.append(f"{np.mean([d[e]['cv_rep']['mean3'] for d in found.values()]):.3f} / "
-                         f"{np.mean([d[e]['test']['mean3'] for d in found.values()]):.3f}")
+            means.append(
+                f"{np.mean([d[e]['cv_rep']['mean3'] for d in found.values()]):.3f} / "
+                f"{np.mean([d[e]['test']['mean3'] for d in found.values()]):.3f}"
+            )
         else:
             means.append("—")
-    ref_mean = (f"{np.mean([r['cv_rep']['mean3'] for r in refs.values()]):.3f} / "
-                f"{np.mean([r['test']['mean3'] for r in refs.values()]):.3f}"
-                if len(refs) == len(ri.METHODS) else "—")
-    lines.append(f"| **media de los 4** | **{ref_mean}** | "
-                 + " | ".join(f"**{m}**" for m in means) + " |")
-    lines += ["", "## Detalle por método", "",
-              "| Método | Épocas | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
-              "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. | Δ test comp. |",
-              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|"]
+    ref_mean = (
+        f"{np.mean([r['cv_rep']['mean3'] for r in refs.values()]):.3f} / "
+        f"{np.mean([r['test']['mean3'] for r in refs.values()]):.3f}"
+        if len(refs) == len(ri.METHODS)
+        else "—"
+    )
+    lines.append(
+        f"| **media de los 4** | **{ref_mean}** | " + " | ".join(f"**{m}**" for m in means) + " |"
+    )
+    lines += [
+        "",
+        "## Detalle por método",
+        "",
+        "| Método | Épocas | CV AUROC | CV AUPR | CV F1 | **CV comp.** | Test AUROC | "
+        "Test AUPR | Test F1 | **Test comp.** | Δ CV comp. | Δ test comp. |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|",
+    ]
     for key, docs in found.items():
         ref = refs.get(key)
         if ref:
-            lines.append(f"| {ri.METHODS[key][0]} | 50 (ref.) | {ri.cell(ref, 'cv_rep')} | "
-                         f"{ri.cell(ref, 'test')} | — | — |")
+            lines.append(
+                f"| {ri.METHODS[key][0]} | 50 (ref.) | {ri.cell(ref, 'cv_rep')} | "
+                f"{ri.cell(ref, 'test')} | — | — |"
+            )
         for e in sorted(docs):
             dc = fmt_delta(ri.cv_delta(docs[e], ref)["mean3"]) if ref else "—"
             dt = fmt_delta(ri.test_delta(docs[e], ref)["mean3"]) if ref else "—"
-            lines.append(f"| {ri.METHODS[key][0]} | {e} de 200 | {ri.cell(docs[e], 'cv_rep')} | "
-                         f"{ri.cell(docs[e], 'test')} | {dc} | {dt} |")
+            lines.append(
+                f"| {ri.METHODS[key][0]} | {e} de 200 | {ri.cell(docs[e], 'cv_rep')} | "
+                f"{ri.cell(docs[e], 'test')} | {dc} | {dt} |"
+            )
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (OUT / "summary.json").write_text(json.dumps(summary, indent=1, default=float) + "\n",
-                                      encoding="utf-8")
+    (OUT / "summary.json").write_text(
+        json.dumps(summary, indent=1, default=float) + "\n", encoding="utf-8"
+    )
     print("\n".join(lines))
 
 

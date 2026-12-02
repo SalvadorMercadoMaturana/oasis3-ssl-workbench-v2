@@ -20,8 +20,8 @@ from __future__ import annotations
 import torch
 from torch import nn
 
+from t5_ssl.data.normalization import IMAGENET_MEAN, IMAGENET_STD
 from t5_ssl.models.backbones.base import BaseBackbone
-from t5_ssl.models.backbones.ingest import IMAGENET_MEAN, IMAGENET_STD
 
 REDUCES = ("concat", "mean")
 NORMS = ("none", "imagenet")
@@ -31,8 +31,14 @@ EVAL_CHUNK = 768
 class TriPlaneBackbone(BaseBackbone):
     """``(B, P, H, W)`` planes -> ``(B, out_dim)`` through one shared 2D encoder."""
 
-    def __init__(self, encoder: nn.Module, planes: int = 3, reduce: str = "concat",
-                 norm: str = "none", chunk: int = 0) -> None:
+    def __init__(
+        self,
+        encoder: nn.Module,
+        planes: int = 3,
+        reduce: str = "concat",
+        norm: str = "none",
+        chunk: int = 0,
+    ) -> None:
         super().__init__()
         if reduce not in REDUCES:
             raise ValueError(f"triplane reduce must be one of {REDUCES}, got {reduce!r}")
@@ -42,7 +48,9 @@ class TriPlaneBackbone(BaseBackbone):
         self.chunk = max(0, int(chunk))
         width = int(encoder.out_dim)
         self._out_dim = width * self.planes if reduce == "concat" else width
-        self.register_buffer("mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1), persistent=False)
+        self.register_buffer(
+            "mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1), persistent=False
+        )
         self.register_buffer("std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1), persistent=False)
 
     @property
@@ -69,8 +77,13 @@ class TriPlaneBackbone(BaseBackbone):
         images = images.contiguous(memory_format=torch.channels_last)
         if torch.is_grad_enabled() and self.chunk and self.training:
             from torch.utils.checkpoint import checkpoint
-            features = torch.cat([checkpoint(self.encoder, part, use_reentrant=False)
-                                  for part in images.split(self.chunk)])
+
+            features = torch.cat(
+                [
+                    checkpoint(self.encoder, part, use_reentrant=False)
+                    for part in images.split(self.chunk)
+                ]
+            )
         elif torch.is_grad_enabled():
             features = self.encoder(images)
         else:  # probe embeddings: bounded memory, same result
@@ -79,5 +92,7 @@ class TriPlaneBackbone(BaseBackbone):
         return features.flatten(1) if self.reduce == "concat" else features.mean(dim=1)
 
     def __repr__(self) -> str:
-        return (f"TriPlaneBackbone(encoder={type(self.encoder).__name__}, planes={self.planes}, "
-                f"reduce={self.reduce}, norm={self.norm}, out_dim={self.out_dim})")
+        return (
+            f"TriPlaneBackbone(encoder={type(self.encoder).__name__}, planes={self.planes}, "
+            f"reduce={self.reduce}, norm={self.norm}, out_dim={self.out_dim})"
+        )

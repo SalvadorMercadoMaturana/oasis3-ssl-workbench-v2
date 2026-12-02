@@ -11,8 +11,11 @@ class BYOLLoss(nn.Module):
     """Match normalized online predictions to stop-gradient target projections."""
 
     def forward(
-        self, prediction_1: torch.Tensor, prediction_2: torch.Tensor,
-        target_1: torch.Tensor, target_2: torch.Tensor,
+        self,
+        prediction_1: torch.Tensor,
+        prediction_2: torch.Tensor,
+        target_1: torch.Tensor,
+        target_2: torch.Tensor,
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """Compare opposite views in both directions; targets never receive gradients."""
         # float32 even under bf16 autocast: the cosines are the whole signal.

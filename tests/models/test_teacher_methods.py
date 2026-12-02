@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from t5_ssl.data.augmentations import DINOv2ViewTransform
+from t5_ssl.data.views2d import DINOv2ViewTransform
 from t5_ssl.losses.byol import BYOLLoss
 from t5_ssl.losses.dinov2 import DINOv2Loss
 from t5_ssl.models.backbones.vit import ViTBackbone
@@ -35,8 +35,11 @@ def test_byol_online_gradients_exclude_target():
     projector = MLPProjector(8, 16, 8, 2, use_bn=False)
     predictor = MLPProjector(8, 16, 8, 2, use_bn=False)
     model = BYOLLightningModule(
-        backbone=backbone, projector=projector, predictor=predictor,
-        loss_fn=BYOLLoss(), max_epochs=1,
+        backbone=backbone,
+        projector=projector,
+        predictor=predictor,
+        loss_fn=BYOLLoss(),
+        max_epochs=1,
     )
     x1, x2 = torch.rand(3, 4, 16, 16), torch.rand(3, 4, 16, 16)
     loss = model.training_step({"image": (x1, x2)}, 0)
@@ -53,9 +56,11 @@ def test_byol_online_gradients_exclude_target():
 def _dinov2_2d(centering: str = "sinkhorn_knopp") -> DINOv2LightningModule:
     backbone = ViTBackbone(image_size=32, patch_size=8, embed_dim=24, depth=1, num_heads=3)
     return DINOv2LightningModule(
-        backbone=backbone, projector=DINOHead(24, 16, hidden_dim=32, bottleneck_dim=8),
+        backbone=backbone,
+        projector=DINOHead(24, 16, hidden_dim=32, bottleneck_dim=8),
         patch_head=DINOHead(24, 16, hidden_dim=32, bottleneck_dim=8),
-        loss_fn=DINOv2Loss(out_dim=16, centering=centering), max_epochs=1,
+        loss_fn=DINOv2Loss(out_dim=16, centering=centering),
+        max_epochs=1,
     )
 
 

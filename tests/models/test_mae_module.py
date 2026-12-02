@@ -18,7 +18,9 @@ from t5_ssl.models.mae_module import (
 
 
 def _tiny_backbone() -> ViTBackbone:
-    return ViTBackbone(in_channels=2, image_size=16, patch_size=4, embed_dim=16, depth=1, num_heads=2)
+    return ViTBackbone(
+        in_channels=2, image_size=16, patch_size=4, embed_dim=16, depth=1, num_heads=2
+    )
 
 
 def test_extract_patches_matches_patch_embed_grid():
@@ -45,8 +47,12 @@ def test_mae_module_reconstructs_and_backpropagates():
     backbone = _tiny_backbone()
     recon_head = nn.Linear(backbone.out_dim, 2 * backbone.patch_size**2)
     model = MAELightningModule(
-        backbone=backbone, projector=nn.Identity(), recon_head=recon_head,
-        loss_fn=SimMIMLoss(), mask_ratio=0.5, max_epochs=1,
+        backbone=backbone,
+        projector=nn.Identity(),
+        recon_head=recon_head,
+        loss_fn=SimMIMLoss(),
+        mask_ratio=0.5,
+        max_epochs=1,
     )
     image = torch.rand(3, 2, 16, 16)
     loss = model.training_step({"image": image}, 0)
@@ -61,8 +67,12 @@ def test_mae_module_uses_only_first_view_of_a_pair():
     backbone = _tiny_backbone()
     recon_head = nn.Linear(backbone.out_dim, 2 * backbone.patch_size**2)
     model = MAELightningModule(
-        backbone=backbone, projector=nn.Identity(), recon_head=recon_head,
-        loss_fn=SimMIMLoss(), mask_ratio=0.5, max_epochs=1,
+        backbone=backbone,
+        projector=nn.Identity(),
+        recon_head=recon_head,
+        loss_fn=SimMIMLoss(),
+        mask_ratio=0.5,
+        max_epochs=1,
     )
     x1, x2 = torch.rand(2, 2, 16, 16), torch.rand(2, 2, 16, 16)
     loss = model.training_step({"image": (x1, x2)}, 0)
@@ -75,8 +85,13 @@ def test_hybrid_module_combines_mae_and_vicreg_losses():
     projector = MLPProjector(backbone.out_dim, 16, 8, num_layers=2, use_bn=False)
     recon_head = nn.Linear(backbone.out_dim, 2 * backbone.patch_size**2)
     model = MAEVICRegLightningModule(
-        backbone=backbone, projector=projector, recon_head=recon_head,
-        mae_loss_fn=SimMIMLoss(), vicreg_loss_fn=VICRegLoss(), mask_ratio=0.5, max_epochs=1,
+        backbone=backbone,
+        projector=projector,
+        recon_head=recon_head,
+        mae_loss_fn=SimMIMLoss(),
+        vicreg_loss_fn=VICRegLoss(),
+        mask_ratio=0.5,
+        max_epochs=1,
     )
     x1, x2 = torch.rand(4, 2, 16, 16), torch.rand(4, 2, 16, 16)
     loss = model.training_step({"image": (x1, x2)}, 0)
@@ -93,8 +108,13 @@ def test_hybrid_module_queue_fills_like_vicreg_module():
     projector = MLPProjector(backbone.out_dim, 16, 8, num_layers=2, use_bn=False)
     recon_head = nn.Linear(backbone.out_dim, 2 * backbone.patch_size**2)
     model = MAEVICRegLightningModule(
-        backbone=backbone, projector=projector, recon_head=recon_head,
-        mae_loss_fn=SimMIMLoss(), vicreg_loss_fn=VICRegLoss(), mask_ratio=0.5, max_epochs=1,
+        backbone=backbone,
+        projector=projector,
+        recon_head=recon_head,
+        mae_loss_fn=SimMIMLoss(),
+        vicreg_loss_fn=VICRegLoss(),
+        mask_ratio=0.5,
+        max_epochs=1,
         queue_size=16,
     )
     x1, x2 = torch.rand(4, 2, 16, 16), torch.rand(4, 2, 16, 16)
@@ -110,8 +130,12 @@ def test_hybrid_module_rejects_single_view_batch():
     projector = MLPProjector(backbone.out_dim, 16, 8, num_layers=2, use_bn=False)
     recon_head = nn.Linear(backbone.out_dim, 2 * backbone.patch_size**2)
     model = MAEVICRegLightningModule(
-        backbone=backbone, projector=projector, recon_head=recon_head,
-        mae_loss_fn=SimMIMLoss(), vicreg_loss_fn=VICRegLoss(), max_epochs=1,
+        backbone=backbone,
+        projector=projector,
+        recon_head=recon_head,
+        mae_loss_fn=SimMIMLoss(),
+        vicreg_loss_fn=VICRegLoss(),
+        max_epochs=1,
     )
     with pytest.raises(ValueError, match="two augmented views"):
         model.training_step({"image": torch.rand(2, 2, 16, 16)}, 0)

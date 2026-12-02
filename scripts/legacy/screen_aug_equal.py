@@ -92,7 +92,7 @@ OWN_ARTIFACTS = {**{name: (name,) for name in KNOBS}, **MIXES,
 # ---------------------------------------------------------------- calibration
 def photometric_view(photometric: dict[str, Any], torchio: list[dict] | None) -> Any:
     """Build a view transform with the photometric part only (full field, no geometry)."""
-    from t5_ssl.data.augmentations import SSLViewTransform
+    from t5_ssl.data.views2d import SSLViewTransform
     return SSLViewTransform(image_size=IMAGE_SIZE, crop_scale=(1.0, 1.0),
                             horizontal_flip_p=0.0, vertical_flip_p=0.0, affine_degrees=0.0,
                             blur_p=photometric["blur_p"], noise_std=photometric["noise_std"],
@@ -101,7 +101,8 @@ def photometric_view(photometric: dict[str, Any], torchio: list[dict] | None) ->
 
 
 def calibration_images(n: int = 48) -> list[torch.Tensor]:
-    from t5_ssl.data.oasis3_lmdb_datamodule import OASIS3LMDBSliceDataset, select_rows
+    from t5_ssl.data.slices_lmdb import OASIS3LMDBSliceDataset
+    from t5_ssl.data.splits import select_rows
     from t5_ssl.data.paths import DEFAULT_CSV, DEFAULT_LMDB
     selected, _ = select_rows(DEFAULT_CSV, ROOT / MANIFEST, False, 42, 0.7, 0.15)
     rows = random.Random(0).sample(selected["train"], n)
@@ -112,7 +113,7 @@ def calibration_images(n: int = 48) -> list[torch.Tensor]:
 def mean_rmse(images: list[torch.Tensor], photometric: dict[str, Any],
               torchio: list[dict] | None, draws: int = 2) -> float:
     """Mean RMSE between a photometric-only view and the clean resized slice."""
-    from t5_ssl.data.augmentations import EvalTransform
+    from t5_ssl.data.views2d import EvalTransform
     view, clean = photometric_view(photometric, torchio), EvalTransform(IMAGE_SIZE)
     random.seed(0), np.random.seed(0), torch.manual_seed(0)  # common random numbers
     return float(np.mean([float((view._make_view(img) - clean(img)).pow(2).mean().sqrt())
@@ -158,7 +159,7 @@ def preview(images: list[torch.Tensor], calib: dict) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    from t5_ssl.data.augmentations import EvalTransform
+    from t5_ssl.data.views2d import EvalTransform
     columns = ["original", "ref (campaña)", *calib["artifacts"]]
     row_labels = ["entrenamiento (1×)", "entrenamiento (1×)",
                   f"evaluación ({calib['eval_severity']:g}×)"]
@@ -218,7 +219,7 @@ class CorruptedEval:
 def run_one(name: str, seed: int) -> None:
     from hydra import compose, initialize_config_dir
 
-    from t5_ssl.data.augmentations import EvalTransform
+    from t5_ssl.data.views2d import EvalTransform
     from t5_ssl.train import build_backbone, build_datamodule, train
     calib = json.loads((CAMPAIGN / "calibration.json").read_text(encoding="utf-8"))
     overrides = [*COMMON, *MODEL_OVERRIDES, f"seed={seed}", *aug_overrides(name, calib)]

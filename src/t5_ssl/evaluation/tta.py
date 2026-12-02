@@ -17,7 +17,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from t5_ssl.data.roi3d import ROIEval3D
+from t5_ssl.data.views3d import ROIEval3D
 
 
 def offsets(shift: int) -> list[tuple[int, int, int]]:
@@ -55,6 +55,6 @@ class ShiftTTA(nn.Module):
             raise ValueError(f"expected (B, C, {wide}, {wide}, {wide}), got {tuple(x.shape)}")
         total = None
         for a, b, c in self.corners:
-            h = self.encoder(x[:, :, a:a + n, b:b + n, c:c + n].contiguous()).float()
+            h = self.encoder(x[:, :, a : a + n, b : b + n, c : c + n].contiguous()).float()
             total = h if total is None else total + h
         return total / len(self.corners)

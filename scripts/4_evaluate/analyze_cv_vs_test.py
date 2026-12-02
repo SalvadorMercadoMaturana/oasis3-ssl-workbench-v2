@@ -34,7 +34,10 @@ from t5_ssl.evaluation.protocol_v2 import pseudo_tests  # noqa: E402
 RUNS = ROOT / "campaign_ssl3d_runpod/deploy/runs"
 MANIFEST = ROOT / "campaign_ssl3d_runpod/split_deploy/manifest.csv"
 MODELS = {
-    "BYOL ConvNeXt-T BN (desplegado)": ("v2_ssl", "byol_wide_dproj0.1__noise__bbconvnext_tiny__roi32"),
+    "BYOL ConvNeXt-T BN (desplegado)": (
+        "v2_ssl",
+        "byol_wide_dproj0.1__noise__bbconvnext_tiny__roi32",
+    ),
     "VICReg ConvNeXt-T": ("v2_ssl", "vicreg_campaign_augval__geo__bbconvnext_tiny__roi32"),
     "BYOL ResNet-18": ("v2_ssl", "byol_gn_dp0.3_dq0_wd0.01__noise__bbresnet18__roi32"),
     "DINOv2 ConvNeXt-T": ("dino_fix", "dinov2_b64_k256__elastic_tio_gpu__bbconvnext_tiny__roi32"),
@@ -72,8 +75,9 @@ def fold_probe_test(run: Path, plan: np.ndarray) -> tuple[float, float]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", type=Path,
-                    default=ROOT / "campaign_ssl3d_runpod/split_study/cv_vs_test.json")
+    ap.add_argument(
+        "--out", type=Path, default=ROOT / "campaign_ssl3d_runpod/split_study/cv_vs_test.json"
+    )
     args = ap.parse_args()
     ages = pp.session_ages(MANIFEST)
     rows = {}
@@ -102,32 +106,48 @@ def main() -> None:
             "test_auc_fold_probes_single_seed": float(np.mean(fold_t)),
             "test_auc_full_probe_single_seed": float(np.mean(full_t)),
             "pseudo_test_auc_mean": float(pseudo.mean()),
-            "pseudo_test_auc_p2.5_p97.5": [float(np.percentile(pseudo, 2.5)),
-                                           float(np.percentile(pseudo, 97.5))],
+            "pseudo_test_auc_p2.5_p97.5": [
+                float(np.percentile(pseudo, 2.5)),
+                float(np.percentile(pseudo, 97.5)),
+            ],
             "test_percentile_among_pseudo": float((pseudo < ens["test"]["auc"]).mean()),
         }
         rows[label] = row
-        print(label, json.dumps({k: (round(v, 3) if isinstance(v, float) else v)
-                                 for k, v in row.items()}))
+        print(
+            label,
+            json.dumps({k: (round(v, 3) if isinstance(v, float) else v) for k, v in row.items()}),
+        )
     first = docs[0]["scores"]
     y = np.asarray(first["cv_y"])
     age_cv = np.array([ages[s] for s in first["cv_subjects"]])
     y_test = np.asarray(first["test_y"])
     age_test = np.array([ages[s] for s in first["test_subjects"]])
     pop = {
-        "cv": {"n": len(y), "ad": int(y.sum()), "age_auc": pp.auc(y, age_cv),
-               "age_ad": float(age_cv[y == 1].mean()), "age_hc": float(age_cv[y == 0].mean())},
-        "test": {"n": len(y_test), "ad": int(y_test.sum()), "age_auc": pp.auc(y_test, age_test),
-                 "age_ad": float(age_test[y_test == 1].mean()),
-                 "age_hc": float(age_test[y_test == 0].mean())},
-        "age_pseudo_test_auc_p2.5_p97.5": [float(np.percentile(a, q)) for a in
-                                          [pseudo_tests(y, age_cv, age_cv, int(y_test.sum()),
-                                                        int((y_test == 0).sum()))]
-                                          for q in (2.5, 97.5)],
+        "cv": {
+            "n": len(y),
+            "ad": int(y.sum()),
+            "age_auc": pp.auc(y, age_cv),
+            "age_ad": float(age_cv[y == 1].mean()),
+            "age_hc": float(age_cv[y == 0].mean()),
+        },
+        "test": {
+            "n": len(y_test),
+            "ad": int(y_test.sum()),
+            "age_auc": pp.auc(y_test, age_test),
+            "age_ad": float(age_test[y_test == 1].mean()),
+            "age_hc": float(age_test[y_test == 0].mean()),
+        },
+        "age_pseudo_test_auc_p2.5_p97.5": [
+            float(np.percentile(a, q))
+            for a in [pseudo_tests(y, age_cv, age_cv, int(y_test.sum()), int((y_test == 0).sum()))]
+            for q in (2.5, 97.5)
+        ],
     }
     print("population", json.dumps(pop))
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps({"models": rows, "population": pop}, indent=2), encoding="utf-8")
+    args.out.write_text(
+        json.dumps({"models": rows, "population": pop}, indent=2), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

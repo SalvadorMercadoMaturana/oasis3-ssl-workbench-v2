@@ -1,0 +1,1 @@
+Los pesos encoder_s{1,2,3}.pt de este modelo (BYOL ConvNeXt-T, cabezas GroupNorm, colapsado) se borraron el 2026-11-08 para ahorrar espacio; lo reemplaza deploy/ad_mri_v2. Ver docs/limpieza_2026-11-08.md.

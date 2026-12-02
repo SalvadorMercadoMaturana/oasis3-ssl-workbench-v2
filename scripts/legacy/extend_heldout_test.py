@@ -9,7 +9,7 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from t5_ssl.data.oasis3_lmdb_datamodule import clinical_rows
+from t5_ssl.data.clinical import clinical_rows
 from t5_ssl.data.paths import DEFAULT_CSV
 
 

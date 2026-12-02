@@ -32,14 +32,16 @@ import csv
 import json
 import math
 import random
+import sys
 from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
-from make_split_361_63_84 import allocate
-from make_split_imbalanced import SUBJECT, day, write
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+from t5_ssl.data.splits import OASIS_SUBJECT, allocate, visit_day, write_split  # noqa: E402
+
 CLINICAL = ROOT / "data/dementia/mni-dataset.csv"
 DEPLOY = ROOT / "campaign_ssl3d_runpod/split_deploy/manifest.csv"
 CACHE_META = ROOT / "data/roi3d/hippo_s32.json"
@@ -53,13 +55,16 @@ def main() -> None:
     parser.add_argument("--out", default="campaign_ssl3d_runpod/split_outer5")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
-    rows = [r for r in csv.DictReader(CLINICAL.open(encoding="utf-8"))
-            if r["study_name"].strip().upper() == "OASIS3"]
+    rows = [
+        r
+        for r in csv.DictReader(CLINICAL.open(encoding="utf-8"))
+        if r["study_name"].strip().upper() == "OASIS3"
+    ]
     by_idx = {r["idx"]: r for r in rows}
     sessions: dict[str, list[dict]] = defaultdict(list)
     groups: dict[str, set[str]] = defaultdict(set)
     for r in rows:
-        s = SUBJECT.match(r["original_code"]).group(1)
+        s = OASIS_SUBJECT.match(r["original_code"]).group(1)
         sessions[s].append(r)
         groups[s].add(r["group"].strip().upper())
     deploy = list(csv.DictReader(DEPLOY.open(encoding="utf-8")))
@@ -74,9 +79,15 @@ def main() -> None:
         return float(primary[s]["age"])
 
     def row_of(split: str, r: dict, is_primary: str, labeled: str = "1") -> dict:
-        return {"split": split, "subject": SUBJECT.match(r["original_code"]).group(1),
-                "idx": r["idx"], "session": r["original_code"],
-                "group": r["group"].strip().upper(), "primary": is_primary, "labeled": labeled}
+        return {
+            "split": split,
+            "subject": OASIS_SUBJECT.match(r["original_code"]).group(1),
+            "idx": r["idx"],
+            "session": r["original_code"],
+            "group": r["group"].strip().upper(),
+            "primary": is_primary,
+            "labeled": labeled,
+        }
 
     subjects = sorted(sessions)
     assert set(subjects) == set(primary), "split_deploy must list every OASIS3 subject"
@@ -103,11 +114,15 @@ def main() -> None:
         if k == 0:
             out.mkdir(parents=True, exist_ok=True)
             (out / "manifest.csv").write_text(DEPLOY.read_text(encoding="utf-8"), encoding="utf-8")
-            (out / "SPLIT.md").write_text("# Pliegue externo 0 = split_deploy\n\nCopia exacta de "
-                                          "`campaign_ssl3d_runpod/split_deploy/manifest.csv`.\n",
-                                          encoding="utf-8")
-            summary[k] = {"test_ad": sum(label(s) == "AD" for s in test0),
-                          "test_hc": sum(label(s) == "HC" for s in test0)}
+            (out / "SPLIT.md").write_text(
+                "# Pliegue externo 0 = split_deploy\n\nCopia exacta de "
+                "`campaign_ssl3d_runpod/split_deploy/manifest.csv`.\n",
+                encoding="utf-8",
+            )
+            summary[k] = {
+                "test_ad": sum(label(s) == "AD" for s in test0),
+                "test_hc": sum(label(s) == "HC" for s in test0),
+            }
             continue
         test = {s for s, f in fold_of.items() if f == k}
         bins = {d: defaultdict(list) for d in ("AD", "HC")}
@@ -137,23 +152,37 @@ def main() -> None:
             elif s in is_labeled:
                 out_rows.append(row_of("train", first, "1"))
             else:
-                out_rows += [row_of("train", r, "1" if r["idx"] == first["idx"] else "0", "0")
-                             for r in sorted(sessions[s], key=lambda r: day(r["original_code"]))]
-        write(out, out_rows, label, age, f"Pliegue externo {k} de 5 (split_outer5)", [
-            f"Test: pliegue {k} de los AD/HC de OASIS3 fuera del test de split_deploy, repartidos "
-            "por clase y tercil de edad (prevalencia de la cohorte, edades reales).",
-            "Train/val con etiqueta: AD y HC restantes (incluido el test de split_deploy) "
-            f"emparejados 1:1 por edad en tramos de {BIN_YEARS} años; validación "
-            f"{VAL_PER_CLASS} + {VAL_PER_CLASS}. El resto, solo-SSL con todas sus sesiones.",
-            "Generado con `scripts/2_splits/make_split_outer.py`."])
+                out_rows += [
+                    row_of("train", r, "1" if r["idx"] == first["idx"] else "0", "0")
+                    for r in sorted(sessions[s], key=lambda r: visit_day(r["original_code"]))
+                ]
+        write_split(
+            out,
+            out_rows,
+            label,
+            age,
+            f"Pliegue externo {k} de 5 (split_outer5)",
+            [
+                f"Test: pliegue {k} de los AD/HC de OASIS3 fuera del test de split_deploy, repartidos "
+                "por clase y tercil de edad (prevalencia de la cohorte, edades reales).",
+                "Train/val con etiqueta: AD y HC restantes (incluido el test de split_deploy) "
+                f"emparejados 1:1 por edad en tramos de {BIN_YEARS} años; validación "
+                f"{VAL_PER_CLASS} + {VAL_PER_CLASS}. El resto, solo-SSL con todas sus sesiones.",
+                "Generado con `scripts/2_splits/make_split_outer.py`.",
+            ],
+        )
         missing = sorted({r["idx"] for r in out_rows} - cached)
-        summary[k] = {"test_ad": sum(label(s) == "AD" for s in test),
-                      "test_hc": sum(label(s) == "HC" for s in test),
-                      "labeled_per_class": len(labeled["AD"]), "missing_cache": len(missing)}
+        summary[k] = {
+            "test_ad": sum(label(s) == "AD" for s in test),
+            "test_hc": sum(label(s) == "HC" for s in test),
+            "labeled_per_class": len(labeled["AD"]),
+            "missing_cache": len(missing),
+        }
         print(k, summary[k])
-    (ROOT / args.out / "folds.json").write_text(json.dumps(
-        {"fold_of": dict(sorted(fold_of.items())), "summary": summary}, indent=1),
-        encoding="utf-8")
+    (ROOT / args.out / "folds.json").write_text(
+        json.dumps({"fold_of": dict(sorted(fold_of.items())), "summary": summary}, indent=1),
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":

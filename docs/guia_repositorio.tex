@@ -1,0 +1,903 @@
+\documentclass[11pt,a4paper]{article}
+
+% ============================================================
+%  Guía del repositorio oasis3-ssl-workbench (2026-11-25): qué hace cada parte, dónde
+%  está en el código, y el resultado de la prueba final. Pensada para leerse en ~30 min.
+%  Figuras (docs/figures_guia/, ignorada por Git: contiene cortes de MRI):
+%    python scripts/5_reports/plot_cube_inflation.py      -> cubo_e_inflado.png
+%    python scripts/5_reports/plot_views.py               -> vistas_recetas.png
+%    python scripts/5_reports/report_epochs200_splits.py  -> splits/curves/deltas.png
+%  (las tres escriben en campaign_ssl3d_runpod/; se copian a docs/figures_guia/)
+%  Compilar desde docs/: pdflatex guia_repositorio.tex (dos veces)
+% ============================================================
+
+\usepackage[a4paper,margin=2.0cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage{microtype}
+\DisableLigatures[-]{encoding = *, family = tt*}  % --flags stay two hyphens in code
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+
+\definecolor{primaryblue}{HTML}{1B4F72}
+\definecolor{steelblue}{HTML}{2E86AB}
+\definecolor{accentorange}{HTML}{E67E22}
+\definecolor{softgray}{HTML}{85929E}
+\definecolor{panelbg}{HTML}{EAF2F8}
+\definecolor{warnbg}{HTML}{FDEBD0}
+\definecolor{tldrbg}{HTML}{EBF5FB}
+\definecolor{okc}{HTML}{1E8449}
+\definecolor{noc}{HTML}{B03A2E}
+% the categorical slots of the report figures
+\definecolor{cvic}{HTML}{2A78D6}
+\definecolor{cbyol}{HTML}{EB6834}
+\definecolor{cdino}{HTML}{1BAF7A}
+\definecolor{crot}{HTML}{EDA100}
+\definecolor{cgrey}{HTML}{6F6E69}
+\definecolor{boxbg}{HTML}{F7F7F5}
+
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=primaryblue,citecolor=primaryblue,urlcolor=steelblue]{hyperref}
+
+\newtcolorbox{tldrbox}[1][En una frase]{colback=tldrbg,colframe=primaryblue,coltitle=white,
+  colbacktitle=primaryblue,fonttitle=\bfseries,boxrule=0.9pt,arc=3pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt,title=#1}
+\newtcolorbox{ideabox}[1][Idea clave]{colback=panelbg,colframe=steelblue,coltitle=white,
+  colbacktitle=steelblue,fonttitle=\bfseries,boxrule=0.8pt,arc=2pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt,title=#1}
+\newtcolorbox{warnbox}[1][Ojo con esto]{colback=warnbg,colframe=accentorange,coltitle=white,
+  colbacktitle=accentorange,fonttitle=\bfseries,boxrule=0.8pt,arc=2pt,
+  left=8pt,right=8pt,top=5pt,bottom=5pt,title=#1}
+\newtcolorbox{codebox}[1][Dónde está en el código]{colback=boxbg,colframe=cgrey,coltitle=white,
+  colbacktitle=cgrey,fonttitle=\bfseries\small,boxrule=0.6pt,arc=2pt,fontupper=\small,
+  left=6pt,right=6pt,top=3pt,bottom=3pt,title=#1}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.5pt}
+\fancyhead[L]{\small\color{softgray}Guía del repositorio · oasis3-ssl-workbench}
+\fancyhead[R]{\small\color{softgray}2026-11-25}
+\fancyfoot[C]{\small\thepage}
+\setlength{\headheight}{14pt}
+
+\titleformat{\section}{\normalfont\Large\bfseries\color{primaryblue}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalfont\large\bfseries\color{steelblue}}{\thesubsection}{0.6em}{}
+
+\graphicspath{{figures_guia/}}
+\setlength{\parskip}{4pt}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
+\setlist[itemize]{topsep=2pt,itemsep=2pt}
+\setlist[enumerate]{topsep=2pt,itemsep=2pt}
+\captionsetup{font=small,labelfont={bf,color=primaryblue}}
+\renewcommand{\arraystretch}{1.18}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\si}{\textcolor{okc}{\textbf{sí}}}
+\newcommand{\no}{\textcolor{noc}{\textbf{no}}}
+
+% TikZ styles of the diagrams
+\tikzset{
+  stage/.style={draw=primaryblue,fill=panelbg,rounded corners=3pt,align=center,
+                minimum height=1.25cm,text width=2.35cm,font=\small},
+  box/.style={draw=cgrey,fill=white,rounded corners=2pt,align=center,font=\small,
+              minimum height=0.75cm,inner sep=3pt},
+  flow/.style={-{Stealth[length=2.2mm]},thick,color=cgrey},
+  note/.style={font=\scriptsize\ttfamily,color=cgrey,align=center},
+}
+
+\begin{document}
+
+% ============================================================
+\begin{center}
+{\LARGE\bfseries\color{primaryblue} Guía del repositorio\\[2pt]
+\large oasis3-ssl-workbench: datos, splits, arquitectura, métodos, evaluación y resultados}\\[8pt]
+{\small\color{softgray} 25 de noviembre de 2026 · lectura de unos 37 minutos ·
+complemento rápido: \code{docs/GUIA_RAPIDA.md}}
+\end{center}
+
+\begin{tldrbox}[El proyecto en un párrafo]
+\textbf{Pregunta.} ¿Un encoder entrenado \emph{sin etiquetas} (aprendizaje autosupervisado,
+SSL) sobre resonancias magnéticas aprende algo que separe Alzheimer (AD) de sujetos sanos
+(HC) \emph{más allá de la edad}?\\[3pt]
+\textbf{Cómo.} Se cortan dos cubos alrededor de los hipocampos de cada MRI de OASIS3, se
+entrena un ConvNeXt-T 3D con cuatro métodos SSL (VICReg, BYOL, DINOv2 y predicción de
+rotaciones) sin mirar diagnósticos, se congela, y una regresión logística (la
+\emph{sonda}) mide cuánto AD/HC hay en sus vectores. Se compara con el mismo encoder sin
+SSL, con el mismo encoder entrenado con etiquetas (supervisado) y con el volumen del
+hipocampo.\\[3pt]
+\textbf{Respuesta corta.} \input{figures_guia/veredicto.tex}
+\end{tldrbox}
+
+\textbf{Cómo leer este documento.} Cada sección explica una parte en palabras simples y
+termina con un recuadro gris \emph{Dónde está en el código}. Las secciones 1--8 cuentan cómo
+funciona el repositorio; la 9 da el resultado de la prueba final y la 10 lo compara con la
+literatura. La 11 (reorganización del código de hoy) y la 12 (preguntas frecuentes) son de
+consulta.
+
+\begin{center}\small
+\begin{tabular}{@{}lll@{\hspace{2.5em}}lll@{}}
+\toprule
+& Sección & min & & Sección & min \\
+\midrule
+1 & El pipeline en una figura & 2 & 7 & Entrenamiento & 3 \\
+2 & Datos: de la MRI al cubo & 4 & 8 & Evaluación (la sonda) & 4 \\
+3 & Splits: quién ve qué & 4 & 9 & Resultado de la prueba final & 5 \\
+4 & Arquitectura & 3 & 10 & Lo que dice la literatura & 4 \\
+5 & Los cuatro métodos SSL & 5 & 11 & Reorganización del código & 2 \\
+6 & Augmentations (vistas) & 3 & 12 & Preguntas frecuentes & 3 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% ============================================================
+\section{El pipeline en una figura}
+
+Todo el repositorio es una cadena de seis etapas. Cada una tiene su carpeta de scripts
+(\code{scripts/<etapa>/}) y usa el paquete \code{src/t5_ssl/}, donde vive el código
+reutilizable (datos, modelos, pérdidas, evaluación).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.32cm]
+\node[stage] (d) {\textbf{1. Datos}\\MRI $\rightarrow$ cubos de hipocampo};
+\node[stage,right=of d] (s) {\textbf{2. Splits}\\quién entrena, quién es test};
+\node[stage,right=of s] (t) {\textbf{3. Entrenar}\\un encoder SSL por llamada};
+\node[stage,right=of t] (e) {\textbf{4. Evaluar}\\sonda sobre el encoder congelado};
+\node[stage,right=of e] (r) {\textbf{5. Reportar}\\tablas y figuras};
+\node[stage,below=1.25cm of r] (p) {\textbf{6. Desplegar}\\P(AD) para MRIs nuevas};
+\foreach \a/\b in {d/s,s/t,t/e,e/r} \draw[flow] (\a) -- (\b);
+\draw[flow] (r) -- (p);
+\node[note,below=0.12cm of d] {scripts/1\_data\\data/roi3d/};
+\node[note,below=0.12cm of s] {scripts/2\_splits\\split\_*/manifest.csv};
+\node[note,below=0.12cm of t] {train.py\\cloud/ (GPU)};
+\node[note,below=0.12cm of e] {t5\_ssl/evaluation\\result.json};
+\node[note,left=0.2cm of p] {scripts/5\_reports $\rightarrow$ REPORT.md, *.png\\
+                              scripts/6\_deploy $\rightarrow$ deploy/ad\_mri\_v2};
+\end{tikzpicture}
+\caption{Las seis etapas. En gris, el script o la carpeta de cada una. Una corrida de
+\code{train.py} hace las etapas 3 y 4 juntas: entrena y evalúa.}
+\end{figure}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Carpeta & Qué contiene \\
+\midrule
+\code{train.py} & Punto de entrada: entrena y evalúa un modelo SSL. \\
+\code{src/t5_ssl/} & El paquete: \code{data/} (cubos, vistas), \code{models/} (encoders,
+cabezas, métodos), \code{losses/}, \code{evaluation/} (sonda, métricas), \code{recipes.py}
+(qué configuración usa cada método), \code{reporting.py} (estilo de las figuras). \\
+\code{configs/} & Configuración Hydra; nadie la edita a mano: \code{recipes.py} arma las
+combinaciones. \\
+\code{scripts/1_data} \ldots\ \code{6_deploy} & Un script por tarea de cada etapa;
+\code{scripts/legacy/} guarda los de campañas viejas. \\
+\code{cloud/} & Crear y apagar la GPU en RunPod, colas de trabajos. \\
+\code{campaign_ssl3d_runpod/} & Resultados de cada campaña (fuera de Git). \\
+\code{docs/} & Esta guía, \code{GUIA_RAPIDA.md}, \code{PIPELINE.md}, \code{CAMPANAS.md}. \\
+\code{tests/} & 1097 pruebas automáticas (\code{pytest}). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ============================================================
+\section{Datos: de la MRI al cubo}
+
+\textbf{Las imágenes.} OASIS3 entrega resonancias T1 ya registradas al espacio MNI con
+vóxeles de 2\,mm: cada volumen es una grilla de $97\times115\times97$. Están en una base
+LMDB (\code{data/dementia/mni-dataset.lmdb}); un CSV tiene una fila por sesión con el
+sujeto, el diagnóstico (\code{group}), la edad y el sexo. Los datos nunca entran a Git.
+
+\textbf{Intensidad.} Cada volumen se lleva a $[0,1]$ con los percentiles 1 y 99 de sus
+vóxeles no nulos; el fondo queda en 0. Así escáneres con brillo distinto quedan en la misma
+escala.
+
+\textbf{El recorte: dos cubos de hipocampo.} El hipocampo es la estructura que primero se
+atrofia en el Alzheimer. En vez de pasar el cerebro entero, se corta un cubo de
+$32^3$ vóxeles (64\,mm de lado) alrededor de cada hipocampo, en una posición fija para todos
+los sujetos: el centroide medio de las etiquetas de hipocampo de FreeSurfer (17 y 53) en las
+sesiones de entrenamiento. El cubo derecho se espeja izquierda--derecha, para que ambos
+hipocampos queden con la misma orientación, y los dos cubos se apilan como canales. La
+entrada de la red es entonces un tensor de $2\times32\times32\times32$. El caché guarda
+$38^3$ vóxeles por cubo: el margen permite recortar y girar sin salirse de la imagen.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{cubo_e_inflado.png}
+\caption{\textbf{1:} lo que ve la red, los dos cubos de hipocampo (cuadros azul y naranja;
+la línea amarilla es el hipocampo). \textbf{2:} cómo se convierten los filtros 2D de
+ImageNet en filtros 3D (sección~\ref{sec:arq}). \textbf{3:} la red completa, de
+$2\times32^3$ vóxeles a un vector de 768 números.}
+\label{fig:cubo}
+\end{figure}
+
+\begin{codebox}
+Normalización: \code{normalize_volume} en \code{src/t5_ssl/data/normalization.py}.
+Cubos: \code{build_cache} en \code{src/t5_ssl/data/cubes.py}; se construyen con
+\code{scripts/1_data/build_roi_caches.py} y se amplían con \code{extend_roi_caches.py}.
+Resultado: \code{data/roi3d/hippo_s32.npy} (un par de cubos por sesión, float16) y
+\code{.json} (índice y posición de cada cubo). Lectura durante el entrenamiento:
+\code{ROI3DDataModule} (mismo archivo), que en cada época toma una sesión al azar por sujeto.
+Rutas por defecto: \code{src/t5_ssl/data/paths.py}.
+\end{codebox}
+
+% ============================================================
+\section{Splits: quién ve qué}
+\label{sec:splits}
+
+Un \emph{split} decide qué sujetos entrenan el SSL, cuáles tienen etiqueta para la sonda y
+cuáles son test. Es un archivo \code{manifest.csv} con una fila por sesión y tres columnas
+clave: \code{split} (train, val o test), \code{labeled} (1 = la sonda puede usar su
+diagnóstico) y \code{primary} (la sesión que se evalúa). Cuatro reglas lo gobiernan:
+
+\begin{enumerate}
+\item \textbf{Por sujeto.} Todas las sesiones de un sujeto quedan en la misma partición; si
+no, la red reconocería a la persona en el test.
+\item \textbf{El SSL nunca ve diagnósticos} y sólo entrena con \code{split=train}. Val y test
+no los ve nunca.
+\item \textbf{La sonda se entrena con AD y HC emparejados por edad} (1:1 dentro de rangos de
+2,5 años). En la población real los AD son mayores y la edad sola ya da un AUROC de 0,75;
+emparejando, la sonda no puede aprender ``edad'' en vez de ``Alzheimer''.
+\item \textbf{El test es representativo}: la prevalencia real de OASIS3 (23\,\% AD) y las
+edades reales, como llegarían los pacientes. Se usa una sola vez por modelo.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.35cm]
+\node[box,text width=3.0cm,minimum height=1.7cm,fill=panelbg] (all)
+  {\textbf{981 sujetos}\\OASIS3\\(AD, HC y otras demencias)};
+\node[box,right=1.0cm of all,yshift=1.35cm,text width=6.6cm,fill=white] (ssl)
+  {\textbf{Sólo SSL: 509 sujetos}, todas sus sesiones\\(HC y AD sobrantes, otras demencias)};
+\node[box,below=0.25cm of ssl,text width=6.6cm,draw=cbyol,fill=white] (lab)
+  {\textbf{Etiquetados emparejados por edad}\\117 AD + 117 HC (train) + 30 + 30 (val)};
+\node[box,below=0.25cm of lab,text width=6.6cm,draw=cvic,fill=white] (test)
+  {\textbf{Test representativo: 178}\\41 AD + 137 HC, edades reales};
+\draw[flow] (all.east) -- (ssl.west);
+\draw[flow] (all.east) -- (lab.west);
+\draw[flow] (all.east) -- (test.west);
+\node[box,right=0.9cm of ssl,text width=3.3cm,fill=panelbg] (s1) {\textbf{Entrena el SSL}\\743 sujetos de train, sin etiquetas};
+\node[box,right=0.9cm of lab,text width=3.3cm,fill=panelbg] (s2) {\textbf{Entrena la sonda}\\294 etiquetados (train + val)};
+\node[box,right=0.9cm of test,text width=3.3cm,fill=panelbg] (s3) {\textbf{Mide}\\una vez, al final};
+\draw[flow] (ssl) -- (s1);
+\draw[flow] (lab) -- (s2);
+\draw[flow] (lab.north east) -- (s1.south west);
+\draw[flow] (test) -- (s3);
+\end{tikzpicture}
+\caption{El split principal, \code{split_deploy}. Los 234 etiquetados de train también
+entran al SSL, pero sin su etiqueta.}
+\end{figure}
+
+\textbf{Los tres splits de la prueba final.} Un solo test de 41 AD tiene una incertidumbre
+de $\pm0{,}05$ de AUROC: demasiada para medir diferencias de 0,02. Por eso la prueba final
+se repitió en tres diseños, todos con las mismas reglas:
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lXr@{}}
+\toprule
+Split & Qué es & Test \\
+\midrule
+\code{split_deploy} (``simple'') & El de arriba. & 178 (41 AD) \\
+\code{split_test40} & El mismo diseño con el doble de test (40\,\% de los AD); la sonda
+queda con 116 + 116. & 351 (81 AD) \\
+\code{split_outer5} (``5 tests unidos'') & Cinco pliegues externos: los sujetos AD/HC se
+reparten en 5 grupos representativos; cada grupo es el test una vez y el SSL y la sonda se
+reentrenan sin él. Cada sujeto se predice una vez, por un modelo que nunca lo vio. Pliegue 0
+= \code{split_deploy}. & 880 (203 AD) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+La regla para el veredicto se fijó antes de ver los resultados: se lee en el split con el
+test más grande (\code{split_outer5}), porque es el de intervalos más estrechos.
+
+\begin{codebox}
+\code{scripts/2_splits/make_split_deploy.py} (\code{--test-ad 81} da \code{split_test40}),
+\code{make_split_outer.py}; los manifiestos quedan en
+\code{campaign_ssl3d_runpod/split_*/manifest.csv}, cada uno con un \code{SPLIT.md} que
+cuenta su composición. El datamodule los lee en \code{src/t5_ssl/data/roi3d.py} y
+\code{src/t5_ssl/data/splits.py} (\code{select_rows}).
+\end{codebox}
+
+% ============================================================
+\section{Arquitectura}
+\label{sec:arq}
+
+\textbf{Un solo encoder para todos.} Los cuatro métodos usan la misma red: un
+\textbf{ConvNeXt-Tiny} (una CNN moderna de 2022) con los pesos de ImageNet, convertida a 3D.
+Así las diferencias entre métodos se deben al método y no a la red.
+
+\textbf{De 2D a 3D (inflado).} ImageNet sólo tiene redes 2D. Cada filtro 2D de $k\times k$
+se copia $k$ veces en profundidad y se divide por $k$ (panel 2 de la figura~\ref{fig:cubo}):
+un volumen que no cambia en profundidad produce exactamente la misma respuesta que la red 2D
+sobre uno de sus cortes. La red 3D empieza sabiendo lo que la 2D aprendió en ImageNet. La
+primera capa pasa de 3 canales de color a los 2 canales de hipocampo.
+
+\textbf{La red, capa por capa} (panel 3 de la figura~\ref{fig:cubo}):
+
+\begin{center}\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Etapa & Operación & Salida & Bloques \\
+\midrule
+entrada & 2 canales (hipocampo izq., der. espejado) & $2\times32^3$ & --- \\
+stem & convolución $4^3$, paso 4 & $96\times8^3$ & --- \\
+etapa 1 & bloques ConvNeXt & $96\times8^3$ & 3 \\
+etapa 2 & reducción $2^3$ + bloques & $192\times4^3$ & 3 \\
+etapa 3 & reducción $2^3$ + bloques & $384\times2^3$ & 9 \\
+etapa 4 & reducción $2^3$ + bloques & $768\times1^3$ & 3 \\
+salida & promedio global & \textbf{vector de 768} & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Un bloque ConvNeXt es: convolución en profundidad $7^3$ $\rightarrow$ LayerNorm
+$\rightarrow$ lineal $C\rightarrow4C$ $\rightarrow$ GELU $\rightarrow$ lineal
+$4C\rightarrow C$, con un atajo residual. En total 31,3 millones de parámetros.
+
+\textbf{Encima del encoder}, cada método pone su \emph{cabeza} (un MLP pequeño, sección~5),
+que sólo sirve durante el entrenamiento: para evaluar se usa el vector de 768.
+
+\begin{warnbox}[Otras redes que se probaron]
+ResNet-18 3D, ViT-Small 3D, MedicalNet (ResNets 3D preentrenadas en imágenes médicas),
+redes 2D sobre cortes, ConvNeXt con pesos ImageNet-22k y el cerebro completo en 3 planos.
+Ninguna superó al ConvNeXt-T 3D de ImageNet-1k (\code{docs/CAMPANAS.md}). El código sigue en
+el repositorio y se elige con \code{--backbone}.
+\end{warnbox}
+
+\begin{codebox}
+Red: \code{ConvNeXt3DBackbone} en \code{src/t5_ssl/models/backbones/convnext3d.py}; inflado:
+\code{inflate3d.py}; construcción según la configuración: \code{factory.py}
+(\code{build_backbone}); nombres de \code{--backbone}: \code{recipes.BACKBONES} en
+\code{src/t5_ssl/recipes.py}. Cabezas: \code{src/t5_ssl/models/heads/projector.py} (MLP) y
+\code{dino_head.py}.
+\end{codebox}
+
+% ============================================================
+\section{Los cuatro métodos SSL}
+\label{sec:metodos}
+
+Todos hacen lo mismo en el fondo: inventan una tarea cuya respuesta sale de la imagen
+misma, sin diagnóstico, y obligan a la red a resolverla. Tres de ellos (VICReg, BYOL,
+DINOv2) toman \textbf{dos vistas} del mismo cubo, alteradas al azar (sección~6), y piden que
+la red les dé representaciones parecidas: así aprende lo que no cambia entre vistas, la
+anatomía de esa persona. El cuarto, la rotación, gira el cubo y pide adivinar el giro.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  enc/.style={box,minimum width=0.95cm},
+  v/.style={box,minimum width=0.8cm,fill=boxbg},
+  lossn/.style={box,font=\scriptsize,anchor=west},
+  ttl/.style={font=\bfseries,anchor=south west}]
+% one two-view panel: #1 name, #2 colour, #3/#4 encoders, #5/#6 heads, #7 loss, #8 note
+\newcommand{\twoview}[9]{%
+  \node[v] (#1a) at (#9) {$x_1$};
+  \node[v,below=0.45cm of #1a] (#1b) {$x_2$};
+  \node[enc,draw=#2,right=0.35cm of #1a] (#1f) {#3};
+  \node[enc,draw=#2,right=0.35cm of #1b,#4] (#1g) {#5};
+  \node[enc,right=0.3cm of #1f] (#1h) {#6};
+  \node[enc,right=0.3cm of #1g,#4] (#1i) {#7};
+  \node[lossn,draw=#2,text width=3.05cm] (#1l) at ($(#1h.east)!0.5!(#1i.east)+(0.45,0)$) {#8};
+  \draw[flow] (#1a)--(#1f); \draw[flow] (#1b)--(#1g); \draw[flow] (#1f)--(#1h);
+  \draw[flow] (#1g)--(#1i); \draw[flow] (#1h.east)--(#1l.west); \draw[flow] (#1i.east)--(#1l.west);}
+\twoview{vi}{cvic}{$f$}{solid}{$f$}{$g$}{$g$}%
+  {invarianza: $z_1\!\approx\!z_2$\\varianza: sin colapso\\covarianza:\\sin redundancia}{0,0}
+\node[ttl,text=cvic] at ($(via.north west)+(0,0.12)$) {VICReg};
+\node[note,below=0.08cm of vig] {mismos pesos};
+\twoview{by}{cbyol}{$f$}{dashed}{$f'$}{$g,\,q$}{$g'$}%
+  {$q(z_1)$ predice $z'_2$\\(coseno; la rama\\objetivo no recibe\\gradiente)}{8.4,0}
+\node[ttl,text=cbyol] at ($(bya.north west)+(0,0.12)$) {BYOL};
+\node[note,below=0.08cm of byg] {$f'$ = media móvil de $f$};
+\twoview{di}{cdino}{$f$}{dashed}{$f'$}{256 prot.}{256 prot.}%
+  {el alumno imita la\\distribución del profesor\\(Sinkhorn) + KoLeo}{0,-3.45}
+\node[ttl,text=cdino] at ($(dia.north west)+(0,0.12)$) {DINOv2};
+\node[note,below=0.08cm of dig] {alumno $f$, profesor $f'$ (media móvil)};
+% rotation pretext
+\node[v] (r0) at (8.4,-4.05) {$x$};
+\node[enc,right=0.3cm of r0] (rr) {girar $R_k$};
+\node[enc,draw=crot,right=0.3cm of rr] (rf) {$f$};
+\node[enc,right=0.3cm of rf] (rh) {cabeza};
+\node[lossn,draw=crot,text width=1.55cm,right=0.3cm of rh,anchor=west] (ro) {¿cuál $k$?\\24 clases};
+\draw[flow] (r0)--(rr); \draw[flow] (rr)--(rf); \draw[flow] (rf)--(rh); \draw[flow] (rh)--(ro);
+\node[ttl,text=crot] at ($(dia.north west)+(8.4,0.12)$) {Rotación (pretexto)};
+\node[note,below=0.12cm of rr] {$k$ al azar entre las 24\\rotaciones del cubo};
+\end{tikzpicture}
+\caption{Los cuatro métodos. $x_1,x_2$: dos vistas del mismo cubo; $f$: el encoder
+(ConvNeXt-T 3D), lo único que se conserva; $g$, $q$: cabezas que se descartan al evaluar.
+Línea punteada: copia que no se entrena por gradiente sino como media móvil de $f$.}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{VICReg} acerca las dos vistas (invarianza) y, para que la red no responda lo
+mismo para todos (``colapso''), obliga a que cada dimensión varíe entre sujetos
+(varianza) y a que las dimensiones no se repitan entre sí (covarianza).
+\item \textbf{BYOL} tiene una rama \emph{online} que intenta predecir la salida de una rama
+\emph{objetivo}, que es una media móvil lenta de sí misma. La asimetría (predictor de un
+lado, media móvil del otro) evita el colapso sin términos extra.
+\item \textbf{DINOv2} reparte cada vista entre 256 ``prototipos''. El alumno debe dar la
+misma distribución que el profesor (media móvil) da para la otra vista. Sinkhorn-Knopp obliga
+a usar todos los prototipos y KoLeo separa los vectores entre sí.
+\item \textbf{Rotación} es la tarea más simple: entender la anatomía basta para saber en qué
+posición quedó el cubo. Los 24 giros de 90° no necesitan interpolación, así que no dejan
+pistas en los bordes.
+\end{itemize}
+
+\textbf{Recetas finales.} Cada método se ajustó en campañas anteriores (variante, vistas,
+cabezas); estas son las que quedaron:
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lllcX@{}}
+\toprule
+Método & \code{--variant} & \code{--aug-recipe} & Batch & Lo esencial \\
+\midrule
+VICReg & \code{campaign_augval} & \code{geo} & 16 & proyector $768\!\rightarrow\!2048\!\rightarrow\!2048\!\rightarrow\!2048$; pérdida $25\cdot$inv $+ 25\cdot$var $+ 1\cdot$cov \\
+BYOL & \code{wide_dproj0.1} & \code{noise} & 16 & proyector y predictor de 4096 (dropout 0,1 en el proyector); media móvil 0,996 \\
+DINOv2 & \code{b64_k256} & \code{elastic_tio_gpu} & 64 & 256 prototipos; temperatura del profesor 0,01; media móvil 0,99; lr $2\cdot10^{-4}$; sin iBOT (la CNN no tiene parches) \\
+Rotación & \code{rot24_h2048} & \code{geo} & 16 & 24 clases; cabeza $768\!\rightarrow\!2048\!\rightarrow\!24$; entropía cruzada \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Común a todos: AdamW con lr $10^{-4}$, calentamiento lineal durante 1/5 de las épocas y
+luego coseno, precisión bf16, 50 épocas (200 en la prueba final).
+
+\begin{codebox}
+Un módulo por método: \code{src/t5_ssl/models/vicreg_module.py}, \code{byol_module.py},
+\code{dinov2_module.py}, \code{pretext_module.py}, sobre la base común \code{ssl_module.py}.
+Pérdidas: \code{src/t5_ssl/losses/vicreg.py}, \code{byol.py}, \code{dinov2.py} (la rotación usa
+entropía cruzada dentro de su módulo). Variantes: \code{VARIANTS} en
+\code{src/t5_ssl/recipes.py}; hiperparámetros por defecto: \code{configs/model/},
+\code{configs/loss/}, \code{configs/optimizer/}.
+\end{codebox}
+
+% ============================================================
+\section{Augmentations (vistas)}
+
+Una \emph{vista} es el cubo alterado al azar. Lo que cambia entre vistas es lo que la red
+aprende a ignorar; lo que se mantiene, la anatomía, es lo que aprende a representar. Todas
+las vistas incluyen el intercambio izquierda--derecha (con probabilidad 0,5 los dos canales se
+intercambian, lo que equivale a espejar la cabeza). Cada receta fija todos los campos de la
+vista, así que entre dos corridas sólo cambia lo que dice la receta.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{vistas_recetas.png}
+\caption{Vistas reales de las tres recetas finales y de la tarea de rotación, generadas con
+el mismo código del entrenamiento. A la izquierda, la entrada de la sonda: el cubo central
+sin alterar.}
+\end{figure}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+Receta & Método & Qué hace \\
+\midrule
+\code{geo} & VICReg, rotación & recorte al azar de 32--35 vóxeles (del cubo de 38) llevado
+a 32, giro de hasta $\pm5^\circ$ (bordes rellenados con el vóxel vecino, no con negro) \\
+\code{noise} & BYOL & el cubo central más ruido gaussiano (desviación hasta 0,22) \\
+\code{elastic_tio_gpu} & DINOv2 & deformación elástica suave (7 puntos de control por eje,
+hasta 1,95\,mm), la de TorchIO calculada en la GPU \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Las intensidades de los artefactos (ruido, sesgo de campo, movimiento\ldots) se calibraron
+para producir el mismo error contra el cubo limpio, de modo que las recetas se comparen a
+igual dificultad. El relleno de bordes importa: con relleno negro, BYOL aprendió a leer las
+esquinas negras que deja el giro en lugar de la anatomía.
+
+\begin{codebox}
+Recetas: \code{AUG_RECIPES} y \code{aug_spec} en \code{src/t5_ssl/recipes.py}.
+Implementación: \code{ROIView3DTransform} en \code{src/t5_ssl/data/views3d.py}; artefactos de
+TorchIO: \code{src/t5_ssl/data/torchio_artifacts.py}; deformación en GPU:
+\code{src/t5_ssl/data/gpu_augment.py}. La figura: \code{scripts/5_reports/plot_views.py}.
+\end{codebox}
+
+% ============================================================
+\section{Entrenamiento}
+
+Una llamada a \code{train.py} entrena \emph{y} evalúa un modelo:
+
+\begin{center}
+\begin{minipage}{0.96\textwidth}\small
+\code{python train.py --model byol --variant wide_dproj0.1 --aug-recipe noise}\\
+\code{    --backbone convnext_tiny --roi 32 --epochs 50 --seed 1}\\
+\code{    --set data.manifest_path=campaign_ssl3d_runpod/split_deploy/manifest.csv}
+\end{minipage}
+\end{center}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.3cm]
+\node[box,text width=2.2cm] (a) {flags de\\\code{train.py}};
+\node[box,right=of a,text width=2.5cm] (b) {\code{recipes.}\\\code{overrides}\\(método, vistas, red)};
+\node[box,right=of b,text width=2.2cm] (c) {configuración Hydra\\\code{configs/}};
+\node[box,right=of c,text width=3.4cm,fill=panelbg] (d) {\code{t5_ssl.train}: datos $\rightarrow$ encoder $\rightarrow$ método $\rightarrow$ \code{Trainer.fit}};
+\node[box,right=of d,text width=2.4cm] (e) {sonda\\(sección 8)};
+\foreach \x/\y in {a/b,b/c,c/d,d/e} \draw[flow] (\x)--(\y);
+\node[note,below=0.15cm of e] {result.json\\encoder.pt};
+\end{tikzpicture}
+\caption{Qué pasa dentro de \code{train.py}. \code{python train.py --model byol --dry-run}
+muestra la configuración final sin entrenar.}
+\end{figure}
+
+\textbf{Los dos controles} usan exactamente el mismo encoder y la misma sonda:
+\begin{itemize}
+\item \textbf{Sin SSL}: el ConvNeXt-T inflado de ImageNet, congelado, \emph{sin} entrenar
+(\code{train.py --init-only}). Lo que el SSL agregue se mide contra este punto de partida.
+\item \textbf{Supervisado}: el mismo encoder más una capa lineal, entrenados de punta a
+punta \emph{con} los diagnósticos (pérdida BCE balanceada, la época se elige en val, 50
+épocas, 3 semillas). Es la referencia de lo que se lograría con etiquetas.
+\end{itemize}
+
+\textbf{En GPU.} Las corridas se hacen en RunPod: \code{cloud/runpod_pod.py} crea y apaga
+la máquina y \code{cloud/queue_runner.py} reparte una lista de trabajos en paralelo. Una
+corrida de 50 épocas toma unos 20 minutos en una A40.
+
+\textbf{Qué queda de cada corrida}, en \code{<out-root>/<tag>/<nombre>/}: \code{result.json}
+(métricas y predicciones de la sonda), \code{metrics.csv} (curvas de pérdida),
+\code{config.yaml}, \code{subject_splits.csv}, y con las opciones correspondientes
+\code{encoder.pt} (el encoder evaluado), \code{encoders.pt} (encoder y rama
+objetivo/profesor) y \code{probe_epoch050.json}\ldots\ (la sonda cada 50 épocas).
+
+\begin{codebox}
+\code{train.py} (raíz) $\rightarrow$ \code{src/t5_ssl/train.py}; supervisado:
+\code{scripts/3_train/train_supervised.py}; colas de trabajos:
+\code{scripts/3_train/jobs_*.py}; sonda periódica: \code{src/t5_ssl/callbacks/periodic_probe.py};
+GPU: \code{cloud/}.
+\end{codebox}
+
+% ============================================================
+\section{Evaluación: la sonda}
+\label{sec:eval}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.3cm]
+\node[box,text width=1.9cm,fill=boxbg] (x) {cubo central\\sin alterar};
+\node[box,right=of x,text width=2.0cm,draw=cvic] (f) {encoder\\\textbf{congelado}};
+\node[box,right=of f,text width=1.9cm] (z) {vector 768\\por sujeto};
+\node[box,right=of z,text width=1.9cm] (s) {estandarizar};
+\node[box,right=of s,text width=3.1cm,fill=panelbg] (lr) {regresión logística\\balanceada; $C$ por\\log-loss interna};
+\node[box,below=0.55cm of lr,text width=3.1cm,draw=cbyol] (tr) {se entrena con los\\294 etiquetados\\emparejados por edad};
+\node[box,right=0.5cm of lr,text width=2.2cm] (out) {P(AD)};
+\foreach \a/\b in {x/f,f/z,z/s,s/lr,lr/out} \draw[flow] (\a)--(\b);
+\draw[flow] (tr)--(lr);
+\end{tikzpicture}
+\caption{La sonda. Es lineal a propósito: mide qué tan \emph{fácil} es leer AD/HC en el
+vector, que es lo que aporta una buena representación.}
+\end{figure}
+
+La sonda se puntúa de dos maneras:
+\begin{itemize}
+\item \textbf{CV} (validación cruzada 5$\times$5 sobre los sujetos que no son test).
+\code{cv_rep} usa la población real; \code{cv_matched}, sólo los emparejados por edad.
+\item \textbf{Test}: la sonda ajustada con todos los etiquetados predice el test una vez.
+\end{itemize}
+
+\textbf{Métricas.}
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{AUROC} & Probabilidad de que un AD al azar reciba más puntaje que un HC al azar
+(0,5 = azar, 1 = perfecto). \\
+\textbf{AUROC emparejado por edad} & El mismo AUROC sobre el subconjunto del test donde cada
+AD tiene hasta 2 HC de su edad ($\le2{,}5$ años). La edad no ayuda ahí, así que \textbf{es la
+métrica principal del proyecto}. \\
+AUPR & Precisión media; importa cuando la clase positiva es minoritaria (23\,\% AD). \\
+F1-macro, sensibilidad, especificidad & Con un umbral elegido en la CV, como se usaría en la
+práctica. \\
+$\Delta$ & Diferencia de AUROC entre dos modelos sobre los mismos sujetos, con intervalo de
+confianza del 95\,\% por bootstrap pareado (2000 remuestreos). Si el intervalo no cruza 0,
+la diferencia es significativa. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Referencias.} Toda cifra se compara con: \emph{sin SSL}, \emph{supervisado} (media
+de 3 semillas, porque cada SSL es una semilla) y el \emph{volumen hipocampal} (izquierdo +
+derecho, medido por FreeSurfer, con la misma sonda), que es el biomarcador clásico.
+
+\begin{codebox}
+\code{src/t5_ssl/evaluation/protocol_v2.py} (sonda, CV, test, subconjunto emparejado),
+\code{embeddings.py} (vectores por sujeto), \code{metrics.py} (AUROC, AUPR, F1),
+\code{run_scoring.py} (lo que corre \code{train.py} al terminar). Volúmenes:
+\code{scripts/4_evaluate/trivial_baselines.py}.
+\end{codebox}
+
+% ============================================================
+\section{Resultado de la prueba final}
+\input{figures_guia/resultados.tex}
+
+% ============================================================
+\section{¿Es normal este resultado? Lo que dice la literatura}\label{sec:literatura}
+
+Sí. Para separar AD de sanos con resonancia T1, los estudios repiten que los modelos
+profundos, con SSL o sin él, llegan a donde llega el volumen del hipocampo. Hay resultados
+positivos, pero cada uno cambia alguna condición de la comparación.
+
+\subsection*{Estudios que encuentran lo mismo}
+
+\begin{center}\footnotesize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Estudio & Qué hicieron & Resultado \\
+\midrule
+Reynolds et al.\ 2026~\cite{reynolds2026} & SimCLR, Barlow Twins, SSL longitudinal y Models
+Genesis, preentrenados con \textbf{32\,131 sujetos} (UK Biobank y OASIS-3). Encoder congelado
+y sonda lineal en ADNI (2431 sujetos). & Los 104 volúmenes y grosores de FreeSurfer superan a
+todos los SSL en todas las tareas salvo la edad ($p<0{,}0001$). \\
+Fedorov et al.\ 2024~\cite{fedorov2024} & \textbf{OASIS-3}, T1, encoder congelado y regresión
+logística: nuestro mismo protocolo. & SSL 0,840 contra supervisado 0,862 de AUROC. Los autores
+lo llaman un margen pequeño. \\
+Gryshchuk et al.\ 2025~\cite{gryshchuk2025} & NNCLR con ConvNeXt-T (nuestra misma red) en
+ADNI. & AD contra sanos: 0,82 de exactitud balanceada, ``comparable'' al supervisado. \\
+Dufumier et al.\ 2021~\cite{dufumier2021} & SimCLR en ADNI (387 sujetos), con ajuste fino. &
+Igual que entrenar desde cero: entre $-0{,}7$ y $+2{,}5$ puntos de AUC. \\
+Dyrba et al.\ 2021~\cite{dyrba2021} & CNN supervisada en ADNI, AIBL y DELCODE. & AUC casi
+idéntico al del volumen hipocampal: ``limited value of using CNN models instead of traditional
+volumetric markers''. \\
+Schulz et al.\ 2020~\cite{schulz2020} & Modelos lineales contra deep learning en UK Biobank,
+hasta unos 10\,000 sujetos. & En resonancia cerebral, los lineales rinden lo mismo. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Reynolds et al.\ descartan la objeción de que faltaron datos: con 32\,000 sujetos de
+preentrenamiento (nosotros usamos unos 743), el SSL genérico sigue perdiendo contra
+FreeSurfer. Dos estudios más dan contexto. Wen et al.~\cite{wen2020} encuentran que las CNN
+no superan a una SVM lineal y que más de la mitad de los trabajos que revisaron podría tener
+fuga de datos. Samper-González et al.~\cite{samper2018} obtienen en OASIS una exactitud
+balanceada mucho menor que en ADNI y AIBL (unos 0,70 contra 0,85) y lo atribuyen a criterios
+diagnósticos menos estrictos.
+
+\subsection*{Estudios con resultados positivos}
+
+\begin{center}\footnotesize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Estudio & Ganancia & La condición \\
+\midrule
+Reynolds et al.\ 2026~\cite{reynolds2026}, método R-NCE & Supera a FreeSurfer en AD contra
+sanos, conversión a demencia y amiloide. & La red primero predice los valores de FreeSurfer y
+el contrastivo aprende sólo lo que FreeSurfer no explica: parte de los volúmenes, no los
+reemplaza. \\
+AnatCL~\cite{barbano2024} & OASIS-3: 78,7 contra 74,0 de SimCLR (exactitud balanceada,
+encoder congelado). & Preentrena con la edad y con medidas de FreeSurfer. En ADNI no supera
+al mejor método de comparación. \\
+Dufumier et al.\ 2021~\cite{dufumier2021}, \emph{y-aware} & Entre $+1{,}6$ y $+4{,}1$ puntos
+de AUC sobre entrenar desde cero. & Usa la edad para elegir los pares positivos. \\
+Kaczmarek et al.\ 2025~\cite{kaczmarek2025} & Sonda lineal 0,904 contra 0,869 del
+supervisado. & 18\,759 sujetos de preentrenamiento, pero el test tiene sólo 15 AD. \\
+BrainIAC~\cite{tak2026} & Supera a entrenar desde cero, sobre todo con pocos datos. &
+32\,015 escáneres de 16 conjuntos. Sólo se pudo leer el resumen (acceso pagado). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{ideabox}[El patrón]
+Los resultados positivos tienen al menos una de tres cosas: (1) meten conocimiento del
+dominio (edad o medidas de FreeSurfer), así que ya no son SSL genérico; (2) usan tests muy
+chicos; (3) comparan sólo contra entrenar desde cero, no contra los volúmenes. No encontramos
+ningún estudio en que un SSL genérico supere a los volúmenes de FreeSurfer. Además, la fuga de
+datos infla muchos números publicados: separar cortes 2D en vez de sujetos sube la exactitud
+unos 30 puntos en OASIS~\cite{yagis2021}.
+\end{ideabox}
+
+\subsection*{¿Y las augmentations?}
+
+Que la pérdida baje sin colapso prueba que el entrenamiento funciona, no que las
+invariancias sean útiles. Pero hay tres pruebas más fuertes de que las vistas no son el
+límite: la rotación, que no aprende invariancias entre dos vistas, llega a lo mismo que BYOL
+(0,770 contra 0,774); el supervisado, que ve las etiquetas, tampoco pasa de 0,758; y el
+volumen (0,782) queda sobre todos. Nuestras vistas son de la familia usual (recorte suave,
+volteo, giro chico, ruido y deformación elástica, sin cambios de color). Dufumier et
+al.~\cite{dufumier2021} encontraron que el recorte solo y la combinación de recorte, cutout,
+ruido, desenfoque y volteo rinden parecido, y que los recortes fuertes empeoran. Su
+comparación de CNN~\cite{dufumier2021bench} no encontró un beneficio claro de la
+augmentation. Cambiar las vistas daría, a lo más, un par de centésimas.
+
+\subsection*{Qué se puede afirmar}
+
+\begin{center}\footnotesize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}c>{\raggedright\arraybackslash}X@{}}
+\toprule
+Afirmación & ¿Se sostiene? & Evidencia (test emparejado por edad) \\
+\midrule
+El SSL aprende señal real, no ruido & \si & Supera al encoder sin SSL (BYOL +0,031) y, con un
+prototipo por clase y sin sonda ajustada, también ordena el espacio por AD/HC. \\
+Rinde como el supervisado & \si & BYOL +0,016 [$-$0,003; +0,036]. \\
+Supera al supervisado & \no & Ningún intervalo excluye el 0. \\
+Supera al volumen del hipocampo & \no & 0,774 contra 0,782. Lo que aprende es ese volumen, con
+ruido. \\
+Ayuda con pocas etiquetas & \si & Con 5 a 20 por clase, BYOL gana unos +0,08 sobre sin SSL en
+los 5 pliegues. El volumen sigue arriba. \\
+Transfiere a otro dataset mejor que sin SSL & \no & En ADNI, sin etiquetas de ADNI: BYOL
+0,843, sin SSL 0,861, volumen 0,865. \\
+Mejora con datos sin etiqueta de otros estudios & \no & Con 2081 sujetos para el SSL en vez
+de 743: BYOL +0,006, DINOv2 y rotación $\approx 0$, VICReg $-0{,}04$. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+{\small ADNI: encoders del pliegue 0 a 50 épocas, 205 sujetos emparejados que pasan el
+control de intensidad. Otros estudios: ADNI, BRAINLAT y LIFESPAN sin etiquetas, 30 épocas, 5
+pliegues (\code{campaign_ssl3d_runpod/ssl_aporta/}).}
+
+\begin{tldrbox}[En una frase]
+Para AD contra sanos con T1, un SSL genérico aprende sin etiquetas una representación tan
+buena como la supervisada, pero ninguna red supera al volumen del hipocampo. La literatura
+encuentra lo mismo incluso con 32\,000 sujetos de preentrenamiento. La vía publicada para
+ganar es la de Reynolds et al.: que el SSL aprenda lo que el volumen no explica.
+\end{tldrbox}
+
+% ============================================================
+\section{Reorganización del código (2026-11-25)}
+
+El objetivo fue que alguien nuevo encuentre lo vigente sin tropezar con lo histórico.
+Nada se borró y ningún resultado cambia.
+
+\begin{itemize}
+\item \textbf{Estilo de figuras al paquete.} \code{scripts/5_reports/plot_ssl3d_runpod.py}
+dibujaba las figuras de una campaña de octubre y, a la vez, era la ``biblioteca de estilo''
+que importaban 13 scripts. El estilo (paleta, ejes, barras, lectura de resultados) pasó a
+\code{src/t5_ssl/reporting.py}, con su prueba \code{tests/test_reporting.py}.
+\item \textbf{Reportes viejos a \code{scripts/legacy/}.} Los 18 scripts de reporte de las
+campañas de octubre (protocolo de evaluación v1) se movieron juntos: sólo se importan entre
+sí y \code{legacy/plot_ssl3d_runpod.py} reexporta el estilo, así que siguen funcionando igual.
+\code{scripts/5_reports/} pasó de 33 a 16 scripts (contando el nuevo \code{plot_views.py}),
+todos del protocolo actual.
+\item \textbf{Nuevos}: \code{report_epochs200_splits.py} (la prueba final) y
+\code{plot_views.py} (la figura de vistas); \code{make_split_deploy.py --test-ad} (split con
+test más grande).
+\item \textbf{Documentación}: esta guía y \code{docs/GUIA_RAPIDA.md}. Además quedaron al día
+el \code{README.md} de \code{scripts/} y de \code{scripts/legacy/}, y en \code{docs/} los
+archivos \code{CAMPANAS.md}, \code{PIPELINE.md} y \code{MAPA_DEL_CODIGO.md} (este último con
+la tabla de ruta vieja $\rightarrow$ ruta nueva).
+\end{itemize}
+
+\textbf{Cómo se verificó.} Los 34 scripts de reporte (16 vigentes y 18 archivados) se
+importan sin error; las 1097 pruebas automáticas pasan (\code{pytest}), incluida la que exige que
+ningún script importe scripts de otra etapa y que todos estén documentados; el linter
+(\code{ruff}) no marca nada en los archivos tocados.
+
+% ============================================================
+\section{Preguntas frecuentes}
+
+\begin{description}[style=nextline,leftmargin=0pt,itemsep=4pt]
+\item[¿Por qué sólo el hipocampo y no el cerebro entero?]
+Es la región que primero se atrofia en el Alzheimer y concentra la señal. Se probaron el
+cerebro entero en 3 planos 2D y como par de hemisferios en 3D: ambos rindieron menos
+(\code{docs/CAMPANAS.md}, campañas \code{brain2d} y \code{hemibrain}).
+
+\item[¿El SSL pudo haber visto el test?]
+No. El SSL entrena sólo con \code{split=train}; el test está fuera del manifiesto de
+entrenamiento y la sonda tampoco lo ve hasta el final. Además se midió la ``ganancia
+transductiva'' (un sujeto visto por el SSL contra uno no visto): es cero.
+
+\item[¿Por qué el test sale mejor que la CV?]
+No es fuga: es la población. El test y la CV son muestras distintas y pequeñas; el mismo
+salto aparece con el volumen hipocampal, que no tiene nada aprendido. Con los 5 tests unidos
+la diferencia cae dentro del ruido.
+
+\item[¿Por qué la sonda se entrena con sujetos emparejados por edad?]
+Porque en la población real la edad sola ya separa AD de HC (AUROC 0,75). Si la sonda
+aprendiera edad, cualquier encoder parecería bueno. La métrica principal también es
+emparejada por edad.
+
+\item[¿Qué es exactamente ``sin SSL''?]
+El encoder antes del SSL: los pesos de ImageNet inflados a 3D, congelados, con la misma
+sonda. Es el punto de partida de todos los métodos.
+
+\item[¿Por qué comparar con la media de 3 semillas del supervisado?]
+Cada SSL es una semilla. Comparar con la mejor o la peor semilla del supervisado sesgaría el
+resultado; la media no elige semilla ni gana por promediar modelos.
+
+\item[¿Dónde están los pesos de los modelos finales?]
+\code{campaign_ssl3d_runpod/epochs200/runs/<tag>/<corrida>/encoder.pt} (el encoder evaluado,
+se carga con \code{load_encoder} de \code{scripts/4_evaluate/reeval_deploy.py}) y
+\code{encoders.pt} (encoder y rama objetivo/profesor). Tags: \code{ep200_f0w},
+\code{ep200_f1}\ldots\code{ep200_f4}, \code{ep200_t40}.
+
+\item[¿Cómo reproduzco una corrida?]
+La línea exacta de cada trabajo está en el \code{jobs.txt} de\newline
+\code{campaign_ssl3d_runpod/epochs200/runs/q200_final/} y de \code{q200_final2/}; cada
+carpeta de corrida guarda su \code{config.yaml}. En CPU sirve para probar
+(\code{--epochs 1}); el entrenamiento real necesita GPU.
+
+\item[¿Hay un modelo listo para usar?]
+\code{deploy/ad_mri_v2/} (BYOL, con su \code{MODEL_CARD.md}):
+\code{python scripts/6_deploy/predict_ad.py --model deploy/ad_mri_v2 --volumes scan.nii.gz}
+da P(AD) para una MRI en MNI 2\,mm y rechaza escáneres fuera del rango de intensidad de
+OASIS3.
+\end{description}
+
+\section*{Apéndice: dónde está cada cosa}
+\addcontentsline{toc}{section}{Apéndice: dónde está cada cosa}
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+Qué & Dónde \\
+\midrule
+Rutas de los datos & \code{src/t5_ssl/data/paths.py} \\
+Normalización de intensidad & \code{src/t5_ssl/data/normalization.py} (\code{normalize_volume}) \\
+Cubos de hipocampo (ingesta) & \code{src/t5_ssl/data/cubes.py} \\
+Vistas SSL (augmentations 3D) & \code{src/t5_ssl/data/views3d.py} \\
+Datamodule de cubos & \code{src/t5_ssl/data/roi3d.py} \\
+Artefactos TorchIO / deformación en GPU & \code{src/t5_ssl/data/torchio_artifacts.py}, \code{gpu_augment.py} \\
+Splits & \code{src/t5_ssl/data/splits.py}, \code{scripts/2_splits/}, \code{campaign_ssl3d_runpod/split_*/} \\
+Encoder 3D e inflado & \code{src/t5_ssl/models/backbones/convnext3d.py}, \code{inflate3d.py}, \code{factory.py} \\
+Cabezas & \code{src/t5_ssl/models/heads/} \\
+Métodos & \code{src/t5_ssl/models/*_module.py} \\
+Pérdidas & \code{src/t5_ssl/losses/} \\
+Recetas (variantes, vistas, redes, ROI) & \code{src/t5_ssl/recipes.py} \\
+Configuración por defecto & \code{configs/} (Hydra) \\
+Entrenamiento & \code{train.py}, \code{src/t5_ssl/train.py} \\
+Supervisado & \code{scripts/3_train/train_supervised.py} \\
+Sonda y métricas & \code{src/t5_ssl/evaluation/} \\
+Prueba final & \code{scripts/5_reports/report_epochs200_splits.py} $\rightarrow$ \code{campaign_ssl3d_runpod/epochs200/final/}; pesos en \code{epochs200/runs/} \\
+Estilo de figuras & \code{src/t5_ssl/reporting.py} \\
+GPU (RunPod) & \code{cloud/} \\
+Modelo desplegable & \code{deploy/ad_mri_v2/}, \code{scripts/6_deploy/} \\
+Historia de campañas & \code{docs/CAMPANAS.md} \\
+Ruta vieja $\rightarrow$ ruta nueva & \code{docs/MAPA_DEL_CODIGO.md} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\addcontentsline{toc}{section}{Referencias}
+\begin{thebibliography}{99}\small
+\bibitem{reynolds2026} Reynolds et al. A cautionary tale of self-supervised learning for
+imaging biomarkers: Alzheimer's disease case study. arXiv:2601.16467, 2026.
+\url{https://arxiv.org/abs/2601.16467}
+\bibitem{fedorov2024} Fedorov et al. Self-supervised multimodal neuroimaging yields predictive
+representations for a spectrum of Alzheimer's phenotypes. NeuroImage 285, 2024.
+\url{https://arxiv.org/abs/2209.02876}
+\bibitem{gryshchuk2025} Gryshchuk, Singh, Teipel y Dyrba. Contrastive self-supervised learning
+for neurodegenerative disorder classification. Frontiers in Neuroinformatics, 2025.
+\url{https://doi.org/10.3389/fninf.2025.1527582}
+\bibitem{dufumier2021} Dufumier et al. Contrastive learning with continuous proxy meta-data for
+3D MRI classification. MICCAI 2021. \url{https://arxiv.org/abs/2106.08808}
+\bibitem{dyrba2021} Dyrba et al. Improving 3D convolutional neural network comprehensibility
+via interactive visualization of relevance maps: evaluation in Alzheimer's disease.
+Alzheimer's Research \& Therapy 13, 2021. \url{https://doi.org/10.1186/s13195-021-00924-2}
+\bibitem{schulz2020} Schulz et al. Different scaling of linear models and deep learning in
+UKBiobank brain images versus machine-learning datasets. Nature Communications 11, 4238, 2020.
+\url{https://doi.org/10.1038/s41467-020-18037-z}
+\bibitem{wen2020} Wen et al. Convolutional neural networks for classification of Alzheimer's
+disease: overview and reproducible evaluation. Medical Image Analysis 63, 2020.
+\url{https://arxiv.org/abs/1904.07773}
+\bibitem{samper2018} Samper-González et al. Reproducible evaluation of classification methods
+in Alzheimer's disease: framework and application to MRI and PET data. NeuroImage 183, 2018.
+\url{https://doi.org/10.1016/j.neuroimage.2018.08.042}
+\bibitem{barbano2024} Barbano et al. Anatomical foundation models for brain MRIs (AnatCL).
+arXiv:2408.07079. \url{https://arxiv.org/abs/2408.07079}
+\bibitem{kaczmarek2025} Kaczmarek, Szeto, Nichyporuk y Arbel. Building a general SimCLR
+self-supervised foundation model across neurological diseases to advance 3D brain MRI
+diagnoses. arXiv:2509.10620, 2025. \url{https://arxiv.org/abs/2509.10620}
+\bibitem{tak2026} Tak et al. A generalizable foundation model for analysis of human brain MRI
+(BrainIAC). Nature Neuroscience, 2026. \url{https://doi.org/10.1038/s41593-026-02202-6}
+\bibitem{yagis2021} Yagis et al. Effect of data leakage in brain MRI classification using 2D
+convolutional neural networks. Scientific Reports 11, 2021.
+\url{https://doi.org/10.1038/s41598-021-01681-w}
+\bibitem{dufumier2021bench} Dufumier et al. Benchmarking CNN on 3D anatomical brain MRI:
+architectures, data augmentation and deep ensemble learning. arXiv:2106.01132.
+\url{https://arxiv.org/abs/2106.01132}
+\end{thebibliography}
+
+\end{document}

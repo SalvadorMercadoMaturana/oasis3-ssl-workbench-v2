@@ -42,8 +42,15 @@ class DINOHead(nn.Module):
 
     """
 
-    def __init__(self, in_dim: int, out_dim: int = 4096, hidden_dim: int = 2048,
-                 bottleneck_dim: int = 256, num_layers: int = 3, use_bn: bool = False) -> None:
+    def __init__(
+        self,
+        in_dim: int,
+        out_dim: int = 4096,
+        hidden_dim: int = 2048,
+        bottleneck_dim: int = 256,
+        num_layers: int = 3,
+        use_bn: bool = False,
+    ) -> None:
         super().__init__()
         if num_layers < 1:
             raise ValueError("num_layers must be >= 1")
@@ -86,5 +93,7 @@ class DINOHead(nn.Module):
 
     def __repr__(self) -> str:
         """Return developer-friendly string representation."""
-        return (f"{self.__class__.__name__}(in_dim={self.in_dim}, "
-                f"bottleneck={self.prototypes.shape[1]}, prototypes={self.out_dim})")
+        return (
+            f"{self.__class__.__name__}(in_dim={self.in_dim}, "
+            f"bottleneck={self.prototypes.shape[1]}, prototypes={self.out_dim})"
+        )

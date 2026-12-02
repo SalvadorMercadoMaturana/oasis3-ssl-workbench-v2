@@ -14,7 +14,7 @@ verbatim, so every report still reproduces its published numbers exactly:
   embeddings (``identity.effective_rank`` uses the variance spectrum instead).
 
 Moved from ``scripts/legacy/report_aug_screen.py`` (scores, mean3, fast_mean3),
-``scripts/5_reports/report_bb50.py`` (fast_auc, fast_ap),
+``scripts/legacy/report_bb50.py`` (fast_auc, fast_ap),
 ``scripts/legacy/evaluate_frozen_probe.py`` (threshold_metrics, held_out_metrics) and
 ``scripts/legacy/run_ssl3d_v2.py`` (effective_rank).
 """
@@ -35,9 +35,11 @@ from sklearn.metrics import (
 
 def scores(labels: np.ndarray, probs: np.ndarray) -> dict[str, float]:
     """AUROC, F1-macro at 0.5 and AUPR with sklearn (``mean3`` averages them)."""
-    return {"auc": float(roc_auc_score(labels, probs)),
-            "f1": float(f1_score(labels, probs >= 0.5, average="macro")),
-            "aupr": float(average_precision_score(labels, probs))}
+    return {
+        "auc": float(roc_auc_score(labels, probs)),
+        "f1": float(f1_score(labels, probs >= 0.5, average="macro")),
+        "aupr": float(average_precision_score(labels, probs)),
+    }
 
 
 def mean3(values: dict[str, float]) -> float:
@@ -64,8 +66,10 @@ def fast_mean3(labels: np.ndarray, probs: np.ndarray) -> float:
     fp1 = np.sum(pred & (labels == 0))
     fn1 = n_pos - tp1
     tn1 = n_neg - fp1
-    f1 = ((2 * tp1 / (2 * tp1 + fp1 + fn1) if tp1 + fp1 + fn1 else 0.0)
-          + (2 * tn1 / (2 * tn1 + fn1 + fp1) if tn1 + fn1 + fp1 else 0.0)) / 2
+    f1 = (
+        (2 * tp1 / (2 * tp1 + fp1 + fn1) if tp1 + fp1 + fn1 else 0.0)
+        + (2 * tn1 / (2 * tn1 + fn1 + fp1) if tn1 + fn1 + fp1 else 0.0)
+    ) / 2
     return float((auc + f1 + aupr) / 3)
 
 
@@ -97,26 +101,38 @@ def threshold_metrics(labels: np.ndarray, scores: np.ndarray, threshold: float =
     tn = int(np.sum(~predicted & (labels == 0)))
     ratio = lambda a, b: float(a / b) if b else float("nan")  # noqa: E731
     denominator = ((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn)) ** 0.5
-    return {"tp": tp, "fp": fp, "fn": fn, "tn": tn,
-            "accuracy": float(accuracy_score(labels, predicted)),
-            "balanced_accuracy": float(balanced_accuracy_score(labels, predicted)),
-            "f1_macro": float(f1_score(labels, predicted, average="macro")),
-            "f1_ad": float(f1_score(labels, predicted, zero_division=0)),
-            "sensitivity": ratio(tp, tp + fn), "specificity": ratio(tn, tn + fp),
-            "ppv": ratio(tp, tp + fp), "npv": ratio(tn, tn + fn),
-            "mcc": ratio(tp * tn - fp * fn, denominator)}
+    return {
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "tn": tn,
+        "accuracy": float(accuracy_score(labels, predicted)),
+        "balanced_accuracy": float(balanced_accuracy_score(labels, predicted)),
+        "f1_macro": float(f1_score(labels, predicted, average="macro")),
+        "f1_ad": float(f1_score(labels, predicted, zero_division=0)),
+        "sensitivity": ratio(tp, tp + fn),
+        "specificity": ratio(tn, tn + fp),
+        "ppv": ratio(tp, tp + fp),
+        "npv": ratio(tn, tn + fn),
+        "mcc": ratio(tp * tn - fp * fn, denominator),
+    }
 
 
 def held_out_metrics(labels: np.ndarray, scores: np.ndarray, subjects: list[str]) -> dict:
     """Rank and threshold (0.5) metrics of one held-out set, with its predictions."""
-    return {"subjects": len(labels), "ad": int(labels.sum()),
-            "prevalence": float(labels.mean()),
-            "auc": float(roc_auc_score(labels, scores)),
-            "average_precision": float(average_precision_score(labels, scores)),
-            "brier_score": float(brier_score_loss(labels, scores)),
-            **threshold_metrics(labels, scores),
-            "predictions": [{"subject": s, "AD": int(a), "score": float(p)}
-                            for s, a, p in zip(subjects, labels, scores, strict=True)]}
+    return {
+        "subjects": len(labels),
+        "ad": int(labels.sum()),
+        "prevalence": float(labels.mean()),
+        "auc": float(roc_auc_score(labels, scores)),
+        "average_precision": float(average_precision_score(labels, scores)),
+        "brier_score": float(brier_score_loss(labels, scores)),
+        **threshold_metrics(labels, scores),
+        "predictions": [
+            {"subject": s, "AD": int(a), "score": float(p)}
+            for s, a, p in zip(subjects, labels, scores, strict=True)
+        ],
+    }
 
 
 def effective_rank(x: np.ndarray) -> float:

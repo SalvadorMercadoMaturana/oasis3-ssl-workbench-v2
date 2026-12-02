@@ -39,8 +39,14 @@ class MAELightningModule(SSLLightningModule):
     """
 
     def __init__(
-        self, *, backbone: ViTBackbone, projector: nn.Module, recon_head: nn.Module,
-        loss_fn: SimMIMLoss, mask_ratio: float = 0.6, **kwargs: Any,
+        self,
+        *,
+        backbone: ViTBackbone,
+        projector: nn.Module,
+        recon_head: nn.Module,
+        loss_fn: SimMIMLoss,
+        mask_ratio: float = 0.6,
+        **kwargs: Any,
     ) -> None:
         super().__init__(backbone=backbone, projector=projector, loss_fn=loss_fn, **kwargs)
         if not 0 < mask_ratio < 1:
@@ -60,8 +66,14 @@ class MAELightningModule(SSLLightningModule):
         pred = self.recon_head(patch_tokens)
         target = extract_patches(image, self.backbone.patch_size)
         loss, metrics = self.loss_fn(pred, target, mask)
-        self.log(f"{stage}/loss", loss, on_step=stage == "train", on_epoch=True,
-                 prog_bar=True, sync_dist=True)
+        self.log(
+            f"{stage}/loss",
+            loss,
+            on_step=stage == "train",
+            on_epoch=True,
+            prog_bar=True,
+            sync_dist=True,
+        )
         for name, value in metrics.items():
             self.log(f"{stage}/{name}", value, on_step=False, on_epoch=True, sync_dist=True)
         return loss
@@ -70,8 +82,9 @@ class MAELightningModule(SSLLightningModule):
         """Reconstruct masked patches from one augmented view."""
         return self._step(batch, "train")
 
-    def validation_step(self, batch: dict[str, Any], batch_idx: int,
-                        dataloader_idx: int = 0) -> torch.Tensor:
+    def validation_step(
+        self, batch: dict[str, Any], batch_idx: int, dataloader_idx: int = 0
+    ) -> torch.Tensor:
         """Score reconstruction on one augmented view without updating weights."""
         return self._step(batch, "val")
 
@@ -85,10 +98,18 @@ class MAEVICRegLightningModule(SSLLightningModule):
     """
 
     def __init__(
-        self, *, backbone: ViTBackbone, projector: nn.Module, recon_head: nn.Module,
-        mae_loss_fn: SimMIMLoss, vicreg_loss_fn: VICRegLoss,
-        mask_ratio: float = 0.6, mae_weight: float = 1.0, vicreg_weight: float = 1.0,
-        queue_size: int = 0, **kwargs: Any,
+        self,
+        *,
+        backbone: ViTBackbone,
+        projector: nn.Module,
+        recon_head: nn.Module,
+        mae_loss_fn: SimMIMLoss,
+        vicreg_loss_fn: VICRegLoss,
+        mask_ratio: float = 0.6,
+        mae_weight: float = 1.0,
+        vicreg_weight: float = 1.0,
+        queue_size: int = 0,
+        **kwargs: Any,
     ) -> None:
         super().__init__(backbone=backbone, projector=projector, loss_fn=vicreg_loss_fn, **kwargs)
         if not 0 < mask_ratio < 1:
@@ -108,8 +129,11 @@ class MAEVICRegLightningModule(SSLLightningModule):
 
     def trainable_parameters(self) -> list[nn.Parameter]:
         """Optimize the shared encoder, VICReg projector, and reconstruction head."""
-        return (list(self.backbone.parameters()) + list(self.projector.parameters())
-                + list(self.recon_head.parameters()))
+        return (
+            list(self.backbone.parameters())
+            + list(self.projector.parameters())
+            + list(self.recon_head.parameters())
+        )
 
     def _queue_sample(self) -> torch.Tensor | None:
         if self.queue_size == 0 or int(self.queue_filled.item()) == 0:
@@ -124,7 +148,7 @@ class MAEVICRegLightningModule(SSLLightningModule):
         n = features.shape[0]
         ptr = int(self.queue_ptr.item())
         if n >= self.queue_size:
-            self.queue.copy_(features[-self.queue_size:])
+            self.queue.copy_(features[-self.queue_size :])
             ptr = 0
         else:
             end = ptr + n
@@ -158,13 +182,33 @@ class MAEVICRegLightningModule(SSLLightningModule):
         z1 = self.projector(cls_tokens[0])
         z2 = self.projector(cls_tokens[1])
         queue = self._queue_sample() if (stage == "train" and self.queue_size) else None
-        vicreg_loss, vicreg_metrics = self.loss_fn(z1, z2, cls_tokens[0], cls_tokens[1], queue=queue)
+        vicreg_loss, vicreg_metrics = self.loss_fn(
+            z1, z2, cls_tokens[0], cls_tokens[1], queue=queue
+        )
         mae_loss_total = torch.stack(mae_losses).mean()
         total = self.mae_weight * mae_loss_total + self.vicreg_weight * vicreg_loss
-        self.log(f"{stage}/loss", total, on_step=stage == "train", on_epoch=True,
-                 prog_bar=True, sync_dist=True)
-        self.log(f"{stage}/mae_loss", mae_loss_total.detach(), on_step=False, on_epoch=True, sync_dist=True)
-        self.log(f"{stage}/vicreg_loss", vicreg_loss.detach(), on_step=False, on_epoch=True, sync_dist=True)
+        self.log(
+            f"{stage}/loss",
+            total,
+            on_step=stage == "train",
+            on_epoch=True,
+            prog_bar=True,
+            sync_dist=True,
+        )
+        self.log(
+            f"{stage}/mae_loss",
+            mae_loss_total.detach(),
+            on_step=False,
+            on_epoch=True,
+            sync_dist=True,
+        )
+        self.log(
+            f"{stage}/vicreg_loss",
+            vicreg_loss.detach(),
+            on_step=False,
+            on_epoch=True,
+            sync_dist=True,
+        )
         for name, value in {**mae_metrics_sum, **vicreg_metrics}.items():
             self.log(f"{stage}/{name}", value, on_step=False, on_epoch=True, sync_dist=True)
         if stage == "train":
@@ -175,7 +219,8 @@ class MAEVICRegLightningModule(SSLLightningModule):
         """Jointly optimize per-view reconstruction and cross-view VICReg."""
         return self._step(batch, "train")
 
-    def validation_step(self, batch: dict[str, Any], batch_idx: int,
-                        dataloader_idx: int = 0) -> torch.Tensor:
+    def validation_step(
+        self, batch: dict[str, Any], batch_idx: int, dataloader_idx: int = 0
+    ) -> torch.Tensor:
         """Score the joint objective without updating weights or the queue."""
         return self._step(batch, "val")

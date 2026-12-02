@@ -49,14 +49,21 @@ def _child(argv: list[str], log_path: str) -> None:
     sys.stdout = sys.stderr = log
     sys.path.insert(0, str(ROOT))
     import train as entry
+
     sys.exit(entry.main(argv))
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--models", nargs="+", default=list(recipes.MODELS), choices=recipes.MODELS)
-    parser.add_argument("--configs", nargs="+", default=["baseline", "fast-eager", "fast-compile"],
-                        choices=sorted(CONFIGS))
+    parser.add_argument(
+        "--models", nargs="+", default=list(recipes.MODELS), choices=recipes.MODELS
+    )
+    parser.add_argument(
+        "--configs",
+        nargs="+",
+        default=["baseline", "fast-eager", "fast-compile"],
+        choices=sorted(CONFIGS),
+    )
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--warmup", type=int, default=15)
     parser.add_argument("--batch-size", type=int, default=16)
@@ -74,48 +81,86 @@ def main(argv: list[str] | None = None) -> int:
         for config in args.configs:
             name = f"{model}_{config}"
             target = out / f"{name}.json"
-            argv_ = ["--model", model, "--variant", variant, "--seed", "1",
-                     "--bench-steps", str(args.steps), "--bench-warmup", str(args.warmup),
-                     "--bench-out", str(target), "--batch-size", str(args.batch_size),
-                     "--workers", str(args.workers), "--out-root", str(out / "runs"),
-                     "--no-eval", *CONFIGS[config]]
+            argv_ = [
+                "--model",
+                model,
+                "--variant",
+                variant,
+                "--seed",
+                "1",
+                "--bench-steps",
+                str(args.steps),
+                "--bench-warmup",
+                str(args.warmup),
+                "--bench-out",
+                str(target),
+                "--batch-size",
+                str(args.batch_size),
+                "--workers",
+                str(args.workers),
+                "--out-root",
+                str(out / "runs"),
+                "--no-eval",
+                *CONFIGS[config],
+            ]
             start = time.time()
             process = ctx.Process(target=_child, args=(argv_, str(out / "logs" / f"{name}.log")))
             process.start()
             process.join()
-            row = {"model": model, "config": config, "exit_code": process.exitcode,
-                   "wall_seconds": time.time() - start}
+            row = {
+                "model": model,
+                "config": config,
+                "exit_code": process.exitcode,
+                "wall_seconds": time.time() - start,
+            }
             if target.is_file():
                 row.update(json.loads(target.read_text(encoding="utf-8")))
             results.append(row)
-            print(f"{name:28s} exit={process.exitcode} "
-                  + (f"{row['images_per_second']:7.0f} img/s {row['ms_per_step']:6.1f} ms/step "
-                     f"data-wait {row['data_wait_fraction']:.0%} "
-                     f"VRAM {row.get('peak_vram_reserved_gb', 0):.2f} GB "
-                     f"(wall {row['wall_seconds']:.0f} s)" if "images_per_second" in row
-                     else "no result (see log)"), flush=True)
+            print(
+                f"{name:28s} exit={process.exitcode} "
+                + (
+                    f"{row['images_per_second']:7.0f} img/s {row['ms_per_step']:6.1f} ms/step "
+                    f"data-wait {row['data_wait_fraction']:.0%} "
+                    f"VRAM {row.get('peak_vram_reserved_gb', 0):.2f} GB "
+                    f"(wall {row['wall_seconds']:.0f} s)"
+                    if "images_per_second" in row
+                    else "no result (see log)"
+                ),
+                flush=True,
+            )
     (out / "bench.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
-    lines = [f"# bench: {args.steps} pasos tras {args.warmup} de calentamiento, batch "
-             f"{args.batch_size}", "",
-             "| Modelo | Config | img/s | ms/paso | Espera de datos | VRAM pico (GB) | Reloj (s) |",
-             "|---|---|---:|---:|---:|---:|---:|"]
+    lines = [
+        f"# bench: {args.steps} pasos tras {args.warmup} de calentamiento, batch "
+        f"{args.batch_size}",
+        "",
+        "| Modelo | Config | img/s | ms/paso | Espera de datos | VRAM pico (GB) | Reloj (s) |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
     for row in results:
         if "images_per_second" in row:
-            lines.append(f"| {row['model']} | {row['config']} | {row['images_per_second']:.0f} | "
-                         f"{row['ms_per_step']:.1f} | {row['data_wait_fraction']:.0%} | "
-                         f"{row.get('peak_vram_reserved_gb', 0):.2f} | {row['wall_seconds']:.0f} |")
+            lines.append(
+                f"| {row['model']} | {row['config']} | {row['images_per_second']:.0f} | "
+                f"{row['ms_per_step']:.1f} | {row['data_wait_fraction']:.0%} | "
+                f"{row.get('peak_vram_reserved_gb', 0):.2f} | {row['wall_seconds']:.0f} |"
+            )
         else:
-            lines.append(f"| {row['model']} | {row['config']} | falló (exit {row['exit_code']}) "
-                         "| | | | |")
+            lines.append(
+                f"| {row['model']} | {row['config']} | falló (exit {row['exit_code']}) | | | | |"
+            )
     lines += ["", "## Más rápida por modelo", ""]
     for model in args.models:
         ok = [r for r in results if r["model"] == model and "images_per_second" in r]
         if ok:
             best = max(ok, key=lambda r: r["images_per_second"])
             base = next((r for r in ok if r["config"] == "baseline"), None)
-            gain = (f" ({best['images_per_second'] / base['images_per_second']:.1f}x baseline)"
-                    if base else "")
-            lines.append(f"- {model}: `{best['config']}` {best['images_per_second']:.0f} img/s{gain}")
+            gain = (
+                f" ({best['images_per_second'] / base['images_per_second']:.1f}x baseline)"
+                if base
+                else ""
+            )
+            lines.append(
+                f"- {model}: `{best['config']}` {best['images_per_second']:.0f} img/s{gain}"
+            )
     (out / "BENCH.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Wrote {out / 'BENCH.md'}")
     return 0 if all("images_per_second" in r for r in results) else 1

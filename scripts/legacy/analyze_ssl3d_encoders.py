@@ -54,7 +54,7 @@ def compose(run: str, seed: int, extra: list[str] | None = None):
 
 def held_out_cubes(cfg) -> tuple[list[torch.Tensor], np.ndarray]:
     """Return the cached cubes and AD labels (-1 = other) of the val + test sessions."""
-    from t5_ssl.data.roi3d import ROIEval3D
+    from t5_ssl.data.views3d import ROIEval3D
     from t5_ssl.train import build_datamodule
     clean = ROIEval3D(32)
     dm = build_datamodule(cfg, clean, clean)
@@ -72,7 +72,7 @@ def save(results: dict) -> None:
 
 
 def main() -> None:
-    from t5_ssl.data.roi3d import ROIEval3D, ROIView3DTransform, build_roi3d_transforms
+    from t5_ssl.data.views3d import ROIEval3D, ROIView3DTransform, build_roi3d_transforms
     from t5_ssl.train import build_backbone, train
     results = json.loads(OUT.read_text(encoding="utf-8")) if OUT.is_file() else {}
     base = compose("byol_3d", 1)

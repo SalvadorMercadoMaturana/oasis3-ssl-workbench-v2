@@ -113,8 +113,8 @@ def run_one(run: str, seed: int) -> None:
 
     from hydra import compose, initialize_config_dir
 
-    from t5_ssl.data.augmentations import EvalTransform
-    from t5_ssl.data.roi3d import ROIEval3D
+    from t5_ssl.data.views2d import EvalTransform
+    from t5_ssl.data.views3d import ROIEval3D
     from t5_ssl.train import build_backbone, build_datamodule, train
     warnings.filterwarnings("ignore", category=FutureWarning, module="sklearn")
     kind, _, dim = parse(run)

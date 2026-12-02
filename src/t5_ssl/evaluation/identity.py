@@ -36,8 +36,10 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 def embed(encoder: torch.nn.Module, volumes: list[torch.Tensor]) -> np.ndarray:
     """Embeddings of ``volumes`` in batches of 32 (eval mode)."""
     encoder = encoder.to(DEVICE).eval()
-    out = [encoder(torch.stack(volumes[i:i + 32]).to(DEVICE)).float().cpu()
-           for i in range(0, len(volumes), 32)]
+    out = [
+        encoder(torch.stack(volumes[i : i + 32]).to(DEVICE)).float().cpu()
+        for i in range(0, len(volumes), 32)
+    ]
     return torch.cat(out).numpy()
 
 
@@ -58,8 +60,9 @@ def effective_rank(x: np.ndarray) -> float:
 
 def linear_cka(x: np.ndarray, y: np.ndarray) -> float:
     x, y = x - x.mean(0), y - y.mean(0)
-    return float(np.linalg.norm(y.T @ x) ** 2
-                 / (np.linalg.norm(x.T @ x) * np.linalg.norm(y.T @ y)))
+    return float(
+        np.linalg.norm(y.T @ x) ** 2 / (np.linalg.norm(x.T @ x) * np.linalg.norm(y.T @ y))
+    )
 
 
 def scores(clean: np.ndarray, view_a: np.ndarray, view_b: np.ndarray) -> dict[str, float]:
@@ -70,11 +73,14 @@ def scores(clean: np.ndarray, view_a: np.ndarray, view_b: np.ndarray) -> dict[st
     n = len(sim)
     within = float(((view_a - view_b) ** 2).sum(1).mean() / 2)
     between = float(((clean - clean.mean(0)) ** 2).sum(1).mean())
-    return {"same_subject_cos": float(np.diag(sim).mean()),
-            "different_subject_cos": float(sim[~np.eye(n, dtype=bool)].mean()),
-            "view_matching_top1": float((sim.argmax(1) == np.arange(n)).mean()),
-            "chance": 1 / n, "between_over_within": between / within,
-            "effective_rank": effective_rank(clean)}
+    return {
+        "same_subject_cos": float(np.diag(sim).mean()),
+        "different_subject_cos": float(sim[~np.eye(n, dtype=bool)].mean()),
+        "view_matching_top1": float((sim.argmax(1) == np.arange(n)).mean()),
+        "chance": 1 / n,
+        "between_over_within": between / within,
+        "effective_rank": effective_rank(clean),
+    }
 
 
 def identity_scores(encoder: Any, dm: Any, cfg: Any) -> dict[str, Any]:
@@ -89,7 +95,8 @@ def identity_scores(encoder: Any, dm: Any, cfg: Any) -> dict[str, Any]:
     """
     from omegaconf import OmegaConf
 
-    from t5_ssl.data.roi3d import ROIEval3D, analysis_views, build_roi3d_transforms
+    from t5_ssl.data.views3d import ROIEval3D, analysis_views, build_roi3d_transforms
+
     for attr in ("forward", "forward_tokens"):
         if attr in encoder.__dict__:
             delattr(encoder, attr)
@@ -98,20 +105,27 @@ def identity_scores(encoder: Any, dm: Any, cfg: Any) -> dict[str, Any]:
     cubes = [torch.from_numpy(dm.cubes[r["idx"]].astype(np.float32)) for r in records]
     size = int(cfg.data.roi_size)
     clean = embed(encoder, [ROIEval3D(size)(c) for c in cubes])
-    reference = OmegaConf.create({"data": {"roi_size": size},
-                                  "augmentation": recipes.aug_spec("campaign_border", size)})
+    reference = OmegaConf.create(
+        {"data": {"roi_size": size}, "augmentation": recipes.aug_spec("campaign_border", size)}
+    )
     out: dict[str, Any] = {"subjects": len(cubes)}
     own_cfg = cfg
     if cfg.augmentation.get("gpu_elastic"):  # same deformation, CPU (TorchIO) version
-        own_cfg = OmegaConf.create({"data": {"roi_size": size},
-                                    "augmentation": recipes.aug_spec("elastic", size)})
-    own = (analysis_views(cfg) if cfg.augmentation.get("tio_gpu_elastic")
-           else build_roi3d_transforms(own_cfg)[0])
-    for name, transform in (("own", own),
-                            ("reference", build_roi3d_transforms(reference)[0])):
+        own_cfg = OmegaConf.create(
+            {"data": {"roi_size": size}, "augmentation": recipes.aug_spec("elastic", size)}
+        )
+    own = (
+        analysis_views(cfg)
+        if cfg.augmentation.get("tio_gpu_elastic")
+        else build_roi3d_transforms(own_cfg)[0]
+    )
+    for name, transform in (("own", own), ("reference", build_roi3d_transforms(reference)[0])):
         first, second = views(transform, cubes, seed=0)
         out[name] = scores(clean, embed(encoder, first), embed(encoder, second))
-    print(f"[identity] own: Var_subject/Var_aug={out['own']['between_over_within']:.3g} "
-          f"same={out['own']['same_subject_cos']:.3f} diff={out['own']['different_subject_cos']:.3f} "
-          f"erank={out['own']['effective_rank']:.2f}", flush=True)
+    print(
+        f"[identity] own: Var_subject/Var_aug={out['own']['between_over_within']:.3g} "
+        f"same={out['own']['same_subject_cos']:.3f} diff={out['own']['different_subject_cos']:.3f} "
+        f"erank={out['own']['effective_rank']:.2f}",
+        flush=True,
+    )
     return out

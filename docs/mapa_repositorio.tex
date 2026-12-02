@@ -1,0 +1,480 @@
+% Mapa del repositorio oasis3-ssl-workbench: sólo lo esencial (2 páginas).
+% Compilar desde docs/:  pdflatex mapa_repositorio.tex  (dos pasadas: la banda de la portada
+% usa coordenadas de página). El detalle completo está en docs/MAPA_DEL_CODIGO.md.
+\documentclass[10pt]{article}
+\usepackage[a4paper,top=1.6cm,bottom=1.9cm,left=1.8cm,right=1.8cm,footskip=0.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish,es-noshorthands,es-nodecimaldot]{babel}
+\usepackage[sfdefault,lining]{FiraSans}
+\usepackage[scale=0.88]{FiraMono}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage[obeyspaces,spaces]{url}
+\usepackage[hidelinks,pdfencoding=auto]{hyperref}
+\hypersetup{pdftitle={Mapa del repositorio oasis3-ssl-workbench}}
+
+% colores del póster
+\definecolor{ink}{HTML}{1D2433}
+\definecolor{txt}{HTML}{22262C}
+\definecolor{muted}{HTML}{5F6B73}
+\definecolor{rulec}{HTML}{D5D8DD}
+\definecolor{soft}{HTML}{F3F1EA}
+\definecolor{hippo}{HTML}{EDA100}
+\definecolor{byol}{HTML}{EB6834}
+\definecolor{vicreg}{HTML}{2A78D6}
+\definecolor{dino}{HTML}{1BAF7A}
+\colorlet{cdata}{hippo}
+\colorlet{caug}{byol}
+\colorlet{cmodel}{vicreg}
+\colorlet{ceval}{dino}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{1.4mm}
+
+% rutas e identificadores, cortables en / y _
+\DeclareUrlCommand\pth{\def\UrlFont{\ttfamily\color{ink}}}
+\DeclareUrlCommand\cod{\def\UrlFont{\ttfamily\color{txt}}}
+\DeclareUrlCommand\cmdw{\def\UrlFont{\ttfamily\color{white}}}
+\def\UrlBreaks{\do\/\do\_}
+\def\UrlBigBreaks{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyfoot[L]{\footnotesize\color{muted}oasis3-ssl-workbench \textperiodcentered{} mapa del repositorio}
+\fancyfoot[R]{\footnotesize\color{muted}\thepage}
+
+\newcommand{\titulo}[1]{{\fontsize{18}{22}\selectfont\bfseries\color{ink}#1}\par\vspace{0.6mm}}
+
+% tarjeta de un tema: \begin{tema}[color]{título}
+\newtcolorbox{tema}[2][cdata]{enhanced,colback=white,colframe=rulec,boxrule=0.45pt,arc=2pt,
+  borderline west={3.5pt}{0pt}{#1},left=3.6mm,right=3mm,top=2.4mm,bottom=2.4mm,
+  fontupper=\normalsize\raggedright,
+  before upper={\setlength{\parskip}{1.2mm}{\large\bfseries\color{ink}#2}\par\vspace{0.3mm}}}
+\newcommand{\donde}[1]{{\color{muted}Dónde:}\enspace#1\par}
+\newcommand{\cambio}[1]{\par{\color{muted}Para cambiarlo:}\enspace#1\par}
+
+\newtcolorbox{codebar}{enhanced,colback=ink,colframe=ink,arc=2pt,left=3.5mm,right=3.5mm,
+  top=2.4mm,bottom=2.4mm}
+
+% ---------------------------------------------------------------- código explicado
+% marca numerada dentro del código y en la explicación (color de la sección actual)
+\def\mkc{cdata}\def\mkt{ink}
+\DeclareRobustCommand{\mk}[1]{\tikz[baseline=-0.72ex]\node[circle,fill=\mkc,text=\mkt,
+  font=\sffamily\bfseries\fontsize{6.5}{6.5}\selectfont,inner sep=0pt,minimum size=3.6mm]{#1};}
+\lstdefinestyle{py}{language=Python,basicstyle=\ttfamily\footnotesize\color{txt},
+  keywordstyle=\color{vicreg!80!black}\bfseries,commentstyle=\color{muted},
+  stringstyle=\color{byol!80!black},showstringspaces=false,columns=fullflexible,
+  keepspaces=true,escapeinside={(*@}{@*)},aboveskip=0pt,belowskip=0pt,upquote=true,
+  morekeywords={self}}
+\newtcolorbox{codigo}{enhanced,colback=soft,colframe=soft,arc=2pt,left=3.4mm,right=3mm,
+  top=2.4mm,bottom=2.4mm,before skip=1.5mm,after skip=1.5mm}
+% \bloque{n}{color}{color del número}{título}{archivo}{qué hace}
+\newcommand{\bloque}[6]{%
+  \def\mkc{#2}\def\mkt{#3}%
+  \par\vspace{3mm}\noindent
+  \tikz[baseline=(n.base)]\node[circle,fill=#2,text=#3,font=\bfseries,minimum size=7.6mm,
+    inner sep=0pt](n){#1};\hspace{2.5mm}{\fontsize{15}{18}\selectfont\bfseries\color{ink}#4}%
+  \hfill\pth{#5}\par\vspace{0.8mm}
+  {\color{txt}#6}\par}
+\newenvironment{pasos}{\begin{enumerate}[label=\mk{\arabic*},leftmargin=7mm,
+  itemsep=0.9mm,topsep=0.6mm,parsep=0pt]\raggedright}{\end{enumerate}}
+
+% cubo isométrico: \isocube{x}{y}{lado}{color}
+\newcommand{\isocube}[4]{%
+  \begin{scope}[shift={(#1,#2)},scale=#3]
+    \colorlet{isoc}{#4}%
+    \fill[isoc] (0,0) rectangle (1,1);
+    \fill[isoc!55!white] (0,1) -- (0.42,1.32) -- (1.42,1.32) -- (1,1) -- cycle;
+    \fill[isoc!62!black] (1,0) -- (1.42,0.32) -- (1.42,1.32) -- (1,1) -- cycle;
+  \end{scope}}
+
+% estación: \station{n}{color}{color del número}{título}{qué pasa}{archivo}
+\newcommand{\station}[6]{%
+  \ifnum#1>1 \draw[rulec,line width=0.4pt] (0.8,{-(#1-1)*\dy+0.62}) -- (16.8,{-(#1-1)*\dy+0.62}); \fi
+  \node[circle,fill=#2,text=#3,font=\bfseries,minimum size=8.4mm,inner sep=0pt,
+    draw=white,line width=1.8pt] at (0,{-(#1-1)*\dy}) {#1};
+  \node[anchor=west,text width=7.6cm,inner sep=0pt,align=left] at (0.8,{-(#1-1)*\dy})
+    {{\large\bfseries\color{ink}#4}\\[0.6mm]{\color{txt}#5}};
+  \node[anchor=west,text width=8.2cm,inner sep=0pt,align=left] at (8.6,{-(#1-1)*\dy}) {#6};}
+
+\begin{document}
+\color{txt}
+
+% ================================================================== página 1
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[ink] (current page.north west) rectangle ([yshift=-4.8cm]current page.north east);
+  \node[anchor=north west,text width=12cm,align=left,inner sep=0pt]
+    at ([xshift=1.8cm,yshift=-1.15cm]current page.north west)
+    {{\small\bfseries\color{hippo}EL7006 \textperiodcentered{} Tarea 4 \textperiodcentered{} oasis3-ssl-workbench}\\[3mm]
+     {\fontsize{32}{36}\selectfont\bfseries\color{white}Mapa del repositorio}\\[3mm]
+     {\large\color{white!82!ink}Lo esencial: dónde está cada pieza, cómo funciona y dónde se cambia.}};
+  \begin{scope}[shift={([xshift=-6.3cm,yshift=-3.6cm]current page.north east)}]
+    \isocube{0}{0}{1.4}{vicreg}
+    \isocube{2.4}{0}{1.4}{byol}
+    \node[font=\scriptsize,text=white!78!ink,anchor=north] at (0.7,-0.1) {izquierdo};
+    \node[font=\scriptsize,text=white!78!ink,anchor=north] at (3.1,-0.1) {derecho, espejado};
+  \end{scope}
+\end{tikzpicture}
+\vspace*{3.5cm}
+
+\titulo{El camino de un dato}
+El proyecto entrena una red 3D sin etiquetas (SSL) sobre cubos del hipocampo de OASIS-3 y
+después mide si lo aprendido separa Alzheimer (AD) de controles (HC). Un dato pasa por siete
+pasos; a la derecha, el archivo donde vive cada uno. Desde la página~\pageref{codigos} está el
+código de cada paso, explicado.
+
+\vspace{4mm}
+\noindent\begin{tikzpicture}[x=1cm,y=1cm]
+  \def\dy{1.78}
+  \node[anchor=west,font=\footnotesize\bfseries,text=muted] at (0.8,0.95) {Qué pasa};
+  \node[anchor=west,font=\footnotesize\bfseries,text=muted] at (8.6,0.95) {Dónde vive};
+  \draw[line width=3.6pt,cdata] (0,0) -- (0,{-3*\dy});
+  \draw[line width=3.6pt,caug] (0,{-3*\dy}) -- (0,{-4*\dy});
+  \draw[line width=3.6pt,cmodel] (0,{-4*\dy}) -- (0,{-5*\dy});
+  \draw[line width=3.6pt,ceval] (0,{-5*\dy}) -- (0,{-6*\dy});
+  \station{1}{cdata}{ink}{Split}
+    {Qué sujetos entrenan y cuáles quedan para el test.}
+    {\pth{scripts/2_splits/make_split_simple.py}}
+  \station{2}{cdata}{ink}{Normalización}
+    {Cada resonancia se lleva a valores entre 0 y 1.}
+    {\pth{src/t5_ssl/data/normalization.py}}
+  \station{3}{cdata}{ink}{Ingesta}
+    {Se corta un cubo por hipocampo y se guarda en disco, una sola vez.}
+    {\pth{src/t5_ssl/data/cubes.py}}
+  \station{4}{caug}{white}{Augmentations}
+    {Cada cubo se transforma al azar en dos versiones distintas.}
+    {\pth{src/t5_ssl/data/views3d.py}}
+  \station{5}{cmodel}{white}{Encoder}
+    {La red que convierte el cubo en un vector.}
+    {\pth{src/t5_ssl/models/backbones/factory.py}}
+  \station{6}{cmodel}{white}{Método SSL}
+    {BYOL, VICReg, DINOv2 o rotación: la red aprende sin etiquetas.}
+    {\pth{src/t5_ssl/models/}}
+  \station{7}{ceval}{white}{Evaluación}
+    {Con la red congelada, una regresión logística separa AD de HC.}
+    {\pth{src/t5_ssl/evaluation/}}
+\end{tikzpicture}
+
+\vspace{5mm}
+\titulo{Un comando lo recorre todo}
+\begin{codebar}
+\cmdw{python train.py --model byol --aug-recipe geo_photo --backbone convnext_tiny}
+\end{codebar}
+\vspace{-0.5mm}
+Los nombres cortos (\cod{byol}, \cod{geo_photo}, \cod{convnext_tiny}\dots) están definidos en
+\pth{src/t5_ssl/recipes.py}. Agregando \cod{--dry-run} sólo se muestra la configuración, sin
+entrenar.
+
+\clearpage
+% ================================================================== página 2
+\titulo{Dónde cambio cada cosa}
+Un tema por tarjeta: el archivo, lo que hace y cómo cambiarlo.
+
+\begin{tcbraster}[raster columns=2,raster equal height=rows,raster column skip=3.5mm,raster row skip=3.5mm]
+\begin{tema}[cdata]{Split}
+\donde{\pth{scripts/2_splits/make_split_simple.py}}
+Escribe un \pth{manifest.csv} con una fila por sesión y su grupo: \cod{train}, \cod{val} o
+\cod{test}. Se separa por sujeto, nunca por sesión.
+\cambio{correr otro script de split y entrenar con \cod{--set data.manifest_path=<ruta>}.}
+\end{tema}
+\begin{tema}[cdata]{Normalización}
+\donde{\pth{src/t5_ssl/data/normalization.py}}
+\cod{normalize_volume} usa los percentiles 1 y 99 de los vóxeles de cerebro para llevar cada
+resonancia a valores entre 0 y 1. Se aplica una vez, al crear el caché.
+\cambio{editar esa función y volver a crear los cachés.}
+\end{tema}
+\begin{tema}[cdata]{Ingesta (el cubo)}
+\donde{\pth{src/t5_ssl/data/cubes.py}}
+Un cubo de 32 vóxeles (64\,mm) por hipocampo, con el derecho espejado para que los dos miren
+igual. Se guardan en \pth{data/roi3d/hippo_s32.npy}.
+\cambio{otra región o tamaño con \cod{--roi} (por ejemplo \cod{48} o \cod{multi3}).}
+\end{tema}
+\begin{tema}[caug]{Augmentations}
+\donde{\pth{src/t5_ssl/data/views3d.py}}
+Cinco pasos: artefactos de resonancia, recorte, cambio de hemisferio, rotación y
+brillo/blur/ruido.
+\cambio{elegir una receta con \cod{--aug-recipe}; las recetas están en \cod{AUG_RECIPES} de
+\pth{recipes.py}. La del resultado final es \cod{geo_photo}.}
+\end{tema}
+\begin{tema}[cmodel]{Arquitectura (backbone)}
+\donde{\pth{src/t5_ssl/models/backbones/}}
+La red de todos los resultados es una ConvNeXt-T 3D (\pth{convnext3d.py}) con pesos de
+ImageNet: recibe el cubo y devuelve un vector de 768 números.
+\cambio{\cod{--backbone}. Para una red nueva: su archivo y una fila en la tabla
+\cod{ENCODERS} de \pth{factory.py}.}
+\end{tema}
+\begin{tema}[ceval]{Método SSL y evaluación}
+\donde{\pth{src/t5_ssl/models/} y \pth{src/t5_ssl/evaluation/}}
+Un archivo por método (\pth{byol_module.py}, \pth{vicreg_module.py}\dots). Al final se
+evalúa la red congelada y el resultado queda en \pth{result.json}.
+\cambio{\cod{--model byol}, \cod{vicreg}, \cod{dinov2} o \cod{pretext}.}
+\end{tema}
+\end{tcbraster}
+
+\vspace{3mm}
+\titulo{Las carpetas que importan}
+\begin{tcolorbox}[enhanced,colback=soft,colframe=soft,arc=2pt,left=3.6mm,right=3mm,
+  top=2.4mm,bottom=2.4mm,fontupper=\small]
+\begin{tabular}{@{}p{3.6cm}p{12.4cm}@{}}
+\pth{src/t5_ssl/} & todo el código del proyecto (datos, redes, métodos, evaluación) \\[1mm]
+\pth{train.py} & el comando que entrena y evalúa una red \\[1mm]
+\pth{scripts/} & un script por tarea, en carpetas por etapa: \pth{1_data}, \pth{2_splits},
+\dots, \pth{6_deploy} \\[1mm]
+\pth{configs/} & los valores por defecto de cada corrida \\[1mm]
+\pth{data/}, \pth{campaign_*/} & datos y resultados: sólo en tu computador, nunca en git \\
+\end{tabular}
+\end{tcolorbox}
+
+{\small\color{muted}¿Más detalle? \pth{docs/MAPA_DEL_CODIGO.md} lista cada archivo y la ruta
+que tenía antes de la reorganización.}
+
+\clearpage
+% ================================================================== código explicado
+\phantomsection\label{codigos}\pdfbookmark[1]{Los códigos fundamentales}{codigos}%
+\titulo{Los códigos fundamentales, explicados}
+Para cada paso, el código real en versión corta: mismos nombres y misma lógica, sin
+validaciones ni registros. Cada número marcado en el código se explica debajo.
+
+% ---------------------------------------------------------------- 1. split
+\bloque{1}{cdata}{ink}{Split}{scripts/2_splits/make_split_simple.py}
+{Reparte los sujetos en test, validación y entrenamiento. Es lo que generó
+\pth{split_simple40}, el split de los resultados finales.}
+\begin{codigo}
+\begin{lstlisting}[style=py]
+rng = random.Random(args.seed)  (*@\mk{1}@*)
+n_test_hc = round(args.test_ad * len(everyone["HC"]) / len(everyone["AD"]))
+test = stratified_draw(rng, args.test_ad, age_volume_strata(everyone["AD"], age, volume)) \
+     + stratified_draw(rng, n_test_hc, age_volume_strata(everyone["HC"], age, volume))  (*@\mk{2}@*)
+pool = {d: [s for s in sessions if label(s) == d and s not in test] for d in ("AD", "HC")}
+hc = stratified_draw(rng, len(pool["AD"]), age_volume_strata(pool["HC"], age, volume))  (*@\mk{3}@*)
+labeled = {"AD": pool["AD"], "HC": hc}
+for members in labeled.values():  (*@\mk{4}@*)
+    strata = tertile_strata(members, age)
+    for key, n in allocate(VAL_PER_CLASS, strata).items():
+        val.update(rng.sample(sorted(strata[key]), n))
+write_split(ROOT / args.out, rows, label, age, ...)  (*@\mk{5}@*)
+\end{lstlisting}
+\end{codigo}
+\begin{pasos}
+\item Semilla fija (42 por defecto): el mismo comando da siempre el mismo split.
+\item \textbf{Test:} se sortean 80 sujetos AD y los HC necesarios para mantener la proporción
+real de la cohorte. El sorteo es por estratos de edad $\times$ volumen hipocampal
+(\cod{stratified_draw}), para que el test se parezca al resto.
+\item \textbf{Entrenamiento:} todos los AD que quedan y la misma cantidad de HC, también por
+estratos: clases balanceadas 1:1.
+\item \textbf{Validación:} 30 AD y 30 HC de ese grupo, repartidos por tercil de edad.
+\item \cod{write_split} escribe \pth{manifest.csv} (una fila por sesión), \pth{SPLIT.md} y
+\pth{split.json}, y revisa que ningún sujeto quede en dos grupos. Los sujetos con otro
+diagnóstico entran a train sólo para el SSL (\cod{labeled=0}).
+\end{pasos}
+
+% ---------------------------------------------------------------- 2. normalización
+\bloque{2}{cdata}{ink}{Normalización}{src/t5_ssl/data/normalization.py}
+{Pone todas las resonancias en la misma escala, aunque vengan de escáneres distintos.}
+\begin{codigo}
+\begin{lstlisting}[style=py]
+def normalize_volume(volume):
+    volume = np.asarray(volume, dtype=np.float32).copy()
+    foreground_mask = volume != 0  (*@\mk{1}@*)
+    foreground = volume[foreground_mask]
+    low, high = np.percentile(foreground, [1, 99])  (*@\mk{2}@*)
+    volume = np.clip((volume - low) / max(float(high - low), 1e-6), 0, 1)  (*@\mk{3}@*)
+    volume[~foreground_mask] = 0  (*@\mk{4}@*)
+    return volume
+\end{lstlisting}
+\end{codigo}
+\begin{pasos}
+\item En las imágenes MNI el fondo (fuera de la cabeza) vale 0: sólo se miran los vóxeles
+distintos de 0.
+\item Se toman los percentiles 1 y 99 de esos vóxeles. Así unos pocos vóxeles muy brillantes u
+oscuros no cambian la escala.
+\item Se reescala para que el percentil 1 quede en 0 y el 99 en 1; lo que se sale se recorta.
+\item El fondo vuelve a 0.
+\end{pasos}
+
+\clearpage
+% ---------------------------------------------------------------- 3. ingesta
+\bloque{3}{cdata}{ink}{Ingesta}{src/t5_ssl/data/cubes.py}
+{\cod{build_cache} corta un cubo por hipocampo en cada sesión y los guarda en disco, una sola
+vez. Se lanza con \pth{scripts/1_data/build_roi_caches.py}.}
+\begin{codigo}
+\begin{lstlisting}[style=py]
+extract = extract_size(size)  # round(1.2 * 32) = 38  (*@\mk{1}@*)
+for row in train_rows:  # pass 1: where are the hippocampi?
+    roi = np.asarray(read_payload(txn, row["idx"])["roi"])  (*@\mk{2}@*)
+    for side, label in HIPPOCAMPUS_LABELS.items():  # left: 17, right: 53
+        centroids[side].append(np.argwhere(roi == label).mean(axis=0))
+centers = {side: np.mean(values, axis=0) for side, values in centroids.items()}
+starts = {side: [cube_start(centers[side][a], extract, low[a], high[a]) for a in range(3)]
+          for side in HIPPOCAMPUS_LABELS}  (*@\mk{3}@*)
+for i, row in enumerate(rows):  # pass 2: crop every session
+    volume = normalize_volume(read_payload(txn, row["idx"])["image"])
+    for channel, side in enumerate(("left", "right")):
+        s = starts[side]
+        cube = volume[s[0]:s[0] + extract, s[1]:s[1] + extract, s[2]:s[2] + extract]  (*@\mk{4}@*)
+        cubes[i, channel] = np.flip(cube, axis=LR_AXIS) if side == "right" else cube  (*@\mk{5}@*)
+np.save(cache_path.with_suffix(".npy"), cubes)  (*@\mk{6}@*)
+\end{lstlisting}
+\end{codigo}
+\begin{pasos}
+\item Cubos un 20\,\% más grandes que lo que ve la red (38 para 32): margen para recortar y
+rotar.
+\item La parcelación de FreeSurfer marca el hipocampo izquierdo con 17 y el derecho con 53: se
+calcula su centro sólo en sesiones de train, sin mirar el diagnóstico.
+\item Como las imágenes están alineadas (MNI), basta una posición para todos: el centro
+promedio, dentro del cerebro (\cod{cube_start}).
+\item Se corta el cubo de cada lado, ya normalizado.
+\item El derecho se espeja: los dos hipocampos quedan con la misma orientación.
+\item Queda en \pth{data/roi3d/hippo_s32.npy}, con un \pth{.json} que guarda el orden de las
+sesiones y dónde se cortó.
+\end{pasos}
+
+% ---------------------------------------------------------------- 4. augmentations
+\bloque{4}{caug}{white}{Augmentations}{src/t5_ssl/data/views3d.py}
+{\cod{ROIView3DTransform} convierte un cubo del caché en dos versiones al azar del mismo
+cubo.}
+\begin{codigo}
+\begin{lstlisting}[style=py]
+def _make_view(self, cube):  # cube: (2, 38, 38, 38)
+    cube = self.torchio_transform(cube)  (*@\mk{1}@*)
+    side = random.randint(round(self.side_range[0] * 38), round(self.side_range[1] * 38))
+    o = [random.randint(0, 38 - side) for _ in range(3)]
+    view = cube[:, o[0]:o[0] + side, o[1]:o[1] + side, o[2]:o[2] + side]
+    view = F.interpolate(view[None], size=(32, 32, 32), mode="trilinear")[0]  (*@\mk{2}@*)
+    if random.random() < self.lr_swap_p:
+        view = swap_hemispheres(view)  (*@\mk{3}@*)
+    theta[0, :, :3] = _rotation_matrix(self.degrees)
+    view = F.grid_sample(view[None], F.affine_grid(theta, [1, *view.shape]))[0]  (*@\mk{4}@*)
+    return self._photometric(view)  (*@\mk{5}@*)
+
+def __call__(self, cube):
+    return self._make_view(cube), self._make_view(cube)  (*@\mk{6}@*)
+\end{lstlisting}
+\end{codigo}
+\begin{pasos}
+\item Artefactos de resonancia (TorchIO); en la receta final, un campo de sesgo suave.
+\item Recorte al azar de 32 a 35 vóxeles, llevado de vuelta a 32: mover y acercar un poco.
+\item Con probabilidad 0.5 se intercambian los canales: voltear la cabeza izquierda--derecha.
+\item Una rotación pequeña en los tres ejes (hasta 5°).
+\item Blur, brillo y ruido; todo se recorta a $[0,1]$.
+\item Dos versiones distintas del mismo cubo: el SSL aprende a darles el mismo vector. Cuánto
+se aplica de cada paso lo decide la receta (\cod{geo_photo} en el resultado final).
+\end{pasos}
+
+\clearpage
+% ---------------------------------------------------------------- 5. encoder
+\bloque{5}{cmodel}{white}{Encoder}{src/t5_ssl/models/backbones/}
+{\pth{factory.py} elige la red según su nombre; \pth{convnext3d.py} es la red de todos los
+resultados.}
+\begin{codigo}
+\begin{lstlisting}[style=py]
+ENCODERS = [  # factory.py: (rule on the name, builder)
+    (lambda v: v.startswith("medicalnet"), _medicalnet),
+    (lambda v: v.endswith("_3d") and v.startswith("convnext"), _convnext_3d),  (*@\mk{1}@*)
+    ...
+]
+builder = next(build for matches, build in ENCODERS if matches(variant))  (*@\mk{2}@*)
+
+class ConvNeXt3DBackbone(BaseBackbone):  # convnext3d.py
+    def __init__(self, variant="convnext_tiny", in_channels=1, pretrained=False):
+        base = models.convnext_tiny(weights="DEFAULT" if pretrained else None)  (*@\mk{3}@*)
+        base.features[0][0] = inflate_conv(base.features[0][0], in_channels)
+        inflate_module(base.features)  (*@\mk{4}@*)
+        self.features, self.avgpool = base.features, nn.AdaptiveAvgPool3d(1)
+
+    def forward(self, x):  # x: (batch, 2, 32, 32, 32)
+        return torch.flatten(self.avgpool(self.features(x)), 1)  # (batch, 768)  (*@\mk{5}@*)
+\end{lstlisting}
+\end{codigo}
+\begin{pasos}
+\item \cod{ENCODERS} es una lista de reglas: ``si el nombre se parece a esto, usa esta
+función''.
+\item \cod{build_encoder} usa la primera regla que calza con el nombre pedido.
+\item Se parte de la ConvNeXt-T 2D de torchvision, con sus pesos de ImageNet.
+\item Se ``infla'' a 3D: cada filtro 2D se repite a lo largo de la profundidad, y la primera
+capa se adapta a los 2 canales del cubo.
+\item La red achica el cubo de $32^3$ hasta un vector de 768 números.
+\end{pasos}
+
+% ---------------------------------------------------------------- 6. método SSL
+\bloque{6}{cmodel}{white}{Método SSL (BYOL)}{src/t5_ssl/models/byol_module.py}
+{Cómo aprende la red sin etiquetas. BYOL como ejemplo; los otros métodos cambian sobre todo la
+pérdida.}
+\begin{codigo}
+\begin{lstlisting}[style=py]
+x1, x2 = batch["image"][:2]  (*@\mk{1}@*)
+p1 = self.predictor(self.projector(self.backbone(x1)))  (*@\mk{2}@*)
+p2 = self.predictor(self.projector(self.backbone(x2)))
+with torch.no_grad():
+    t1 = self.target_projector(self.target_backbone(x1))  (*@\mk{3}@*)
+    t2 = self.target_projector(self.target_backbone(x2))
+loss, metrics = self.loss_fn(p1, p2, t1, t2)
+
+# losses/byol.py
+p1, t2 = F.normalize(p1, dim=-1), F.normalize(t2.detach(), dim=-1)
+loss_12 = 2 - 2 * (p1 * t2).sum(dim=-1).mean()  (*@\mk{4}@*)
+total = (loss_12 + loss_21) / 2
+
+# after every optimizer step
+momentum = 1 - (1 - self.ema_base) * (math.cos(math.pi * progress) + 1) / 2
+self._ema_update([(self.backbone, self.target_backbone),
+                  (self.projector, self.target_projector)], momentum)  (*@\mk{5}@*)
+\end{lstlisting}
+\end{codigo}
+\begin{pasos}
+\item Llegan las dos versiones del mismo cubo (paso 4).
+\item Rama \emph{online}: encoder $\rightarrow$ proyector $\rightarrow$ predictor. Es la que
+aprende.
+\item Rama \emph{target}: una copia que no aprende por gradiente.
+\item La predicción de la versión 1 debe apuntar igual que el target de la versión 2 (y al
+revés); la pérdida vale 0 si coinciden.
+\item El target es un promedio lento de la rama online (EMA). Eso evita que la red dé siempre
+el mismo vector.
+\end{pasos}
+{\small\color{muted}\raggedright VICReg, DINOv2 y el pretexto de rotación tienen su propio
+\pth{*_module.py}. En todos, lo que se evalúa es el encoder (\cod{self.backbone}).\par}
+
+\clearpage
+% ---------------------------------------------------------------- 7. evaluación
+\bloque{7}{ceval}{white}{Evaluación}{src/t5_ssl/evaluation/}
+{Mide si lo aprendido sirve para separar AD de HC, sin volver a entrenar la red.}
+\begin{codigo}
+\begin{lstlisting}[style=py]
+encoder = encoder.eval()  # embeddings.py
+with torch.inference_mode():
+    for batch in DataLoader(dataset, batch_size=batch_size, shuffle=False):
+        out = encoder(batch["image"]).float().cpu().numpy()  (*@\mk{1}@*)
+        for subject, vector in zip(batch["subject"], out):
+            features[subject].append(vector)
+x = np.stack([np.mean(features[s], axis=0) for s in subjects])  (*@\mk{2}@*)
+
+probe = make_pipeline(  # protocol_v2.py
+    StandardScaler(),  (*@\mk{3}@*)
+    LogisticRegressionCV(Cs=CS, cv=StratifiedKFold(3, shuffle=True, random_state=0),
+                         scoring="neg_log_loss", class_weight="balanced"),  (*@\mk{4}@*)
+)
+oof[r, held] = probe.fit(x_lab[fit], y_lab[fit]).predict_proba(x_all[held])[:, 1]  (*@\mk{5}@*)
+p_test = make_probe().fit(x_lab, y_lab).predict_proba(x_test)[:, 1]  (*@\mk{6}@*)
+\end{lstlisting}
+\end{codigo}
+\begin{pasos}
+\item La red entrenada se congela y recibe el cubo central de cada sesión, sin augmentations.
+\item Si un sujeto tiene varias sesiones, sus vectores se promedian: un vector por sujeto.
+\item Cada una de las 768 columnas se estandariza.
+\item Una regresión logística con clases balanceadas. Su regularización (C) se elige con una
+validación cruzada interna.
+\item Validación cruzada repetida: cada sujeto recibe la probabilidad de un modelo que no lo
+vio.
+\item El test se puntúa una sola vez, con un modelo ajustado en todos los sujetos
+etiquetados. Con esas probabilidades se calculan AUROC, AUPR y F1 (\pth{metrics.py}), que
+quedan en \pth{result.json}.
+\end{pasos}
+
+\end{document}

@@ -33,5 +33,6 @@ def test_qc_rejected_scans_do_not_shift_the_site_statistics(tmp_path):
 
 def test_calibration_needs_scans_that_pass_the_qc(tmp_path):
     with pytest.raises(SystemExit, match="too few"):
-        predict_ad.calibrate_site(tmp_path / "site.json", ["a", "b"], [np.zeros((2, 3))],
-                                  np.array([True, False]))
+        predict_ad.calibrate_site(
+            tmp_path / "site.json", ["a", "b"], [np.zeros((2, 3))], np.array([True, False])
+        )

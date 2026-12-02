@@ -24,8 +24,14 @@ class BYOLLightningModule(SSLLightningModule):
     """
 
     def __init__(
-        self, *, backbone: nn.Module, projector: nn.Module, predictor: nn.Module,
-        loss_fn: BYOLLoss, ema_base: float = 0.996, predictor_lr_mult: float = 1.0,
+        self,
+        *,
+        backbone: nn.Module,
+        projector: nn.Module,
+        predictor: nn.Module,
+        loss_fn: BYOLLoss,
+        ema_base: float = 0.996,
+        predictor_lr_mult: float = 1.0,
         **kwargs: Any,
     ) -> None:
         super().__init__(backbone=backbone, projector=projector, loss_fn=loss_fn, **kwargs)
@@ -56,9 +62,14 @@ class BYOLLightningModule(SSLLightningModule):
         if self.predictor_lr_mult == 1.0:
             return super().optimizer_param_groups()
         online = list(self.backbone.parameters()) + list(self.projector.parameters())
-        return [{"params": online, "weight_decay": self.weight_decay},
-                {"params": list(self.predictor.parameters()), "weight_decay": self.weight_decay,
-                 "lr": self.lr * self.predictor_lr_mult}]
+        return [
+            {"params": online, "weight_decay": self.weight_decay},
+            {
+                "params": list(self.predictor.parameters()),
+                "weight_decay": self.weight_decay,
+                "lr": self.lr * self.predictor_lr_mult,
+            },
+        ]
 
     def _step(self, batch: dict[str, Any], stage: str) -> torch.Tensor:
         images = batch["image"]
@@ -71,8 +82,14 @@ class BYOLLightningModule(SSLLightningModule):
             t1 = self.target_projector(self.target_backbone(x1))
             t2 = self.target_projector(self.target_backbone(x2))
         loss, metrics = self.loss_fn(p1, p2, t1, t2)
-        self.log(f"{stage}/loss", loss, on_step=stage == "train", on_epoch=True,
-                 prog_bar=True, sync_dist=True)
+        self.log(
+            f"{stage}/loss",
+            loss,
+            on_step=stage == "train",
+            on_epoch=True,
+            prog_bar=True,
+            sync_dist=True,
+        )
         for name, value in metrics.items():
             self.log(f"{stage}/{name}", value, on_step=False, on_epoch=True, sync_dist=True)
         return loss
@@ -81,8 +98,9 @@ class BYOLLightningModule(SSLLightningModule):
         """Predict the other view using only the online branch for gradients."""
         return self._step(batch, "train")
 
-    def validation_step(self, batch: dict[str, Any], batch_idx: int,
-                        dataloader_idx: int = 0) -> torch.Tensor:
+    def validation_step(
+        self, batch: dict[str, Any], batch_idx: int, dataloader_idx: int = 0
+    ) -> torch.Tensor:
         """Evaluate the BYOL objective without changing the target."""
         return self._step(batch, "val")
 
@@ -94,5 +112,7 @@ class BYOLLightningModule(SSLLightningModule):
         total_steps = max(1, self.trainer.estimated_stepping_batches)
         progress = min(1.0, self.global_step / total_steps)
         momentum = 1 - (1 - self.ema_base) * (math.cos(math.pi * progress) + 1) / 2
-        self._ema_update([(self.backbone, self.target_backbone),
-                          (self.projector, self.target_projector)], momentum)
+        self._ema_update(
+            [(self.backbone, self.target_backbone), (self.projector, self.target_projector)],
+            momentum,
+        )

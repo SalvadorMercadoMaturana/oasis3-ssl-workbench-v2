@@ -137,7 +137,7 @@ def run_one(run: str, seed: int) -> None:
     import torch
     from hydra import compose, initialize_config_dir
 
-    from t5_ssl.data.roi3d import ROIEval3D
+    from t5_ssl.data.views3d import ROIEval3D
     from t5_ssl.evaluation.probe_v1 import score
     from t5_ssl.train import build_backbone, build_datamodule, train
     warnings.filterwarnings("ignore", category=FutureWarning, module="sklearn")

@@ -79,8 +79,14 @@ def test_uniform_teacher_is_reported_as_collapse():
     loss_fn = DINOv2Loss(out_dim=16, centering="softmax")
     same = torch.zeros(4, 16)
     student = [same.clone().requires_grad_() for _ in range(3)]
-    _, metrics = loss_fn(student, [same, same], [torch.zeros(0, 16)] * 2, [torch.zeros(0, 16)] * 2,
-                         [torch.zeros(0)] * 2, [torch.randn(4, 6), torch.randn(4, 6)])
+    _, metrics = loss_fn(
+        student,
+        [same, same],
+        [torch.zeros(0, 16)] * 2,
+        [torch.zeros(0, 16)] * 2,
+        [torch.zeros(0)] * 2,
+        [torch.randn(4, 6), torch.randn(4, 6)],
+    )
     assert metrics["teacher_entropy_frac"] == pytest.approx(1.0, abs=1e-5)
     assert metrics["dino_kl"].abs() < 1e-5
     assert metrics["ibot"] == 0
@@ -114,25 +120,46 @@ def test_pos_embed_inflation_gives_distinct_3d_positions():
 
 def _fake_checkpoint(dim: int, layer_scale: bool) -> dict[str, torch.Tensor]:
     """A timm/DINOv2-style 2D ViT state dict with random weights."""
-    source = ViT3DBackbone(in_channels=2, image_size=16, patch_size=8, embed_dim=dim, depth=1,
-                           num_heads=3, layer_scale=0.5 if layer_scale else None)
+    source = ViT3DBackbone(
+        in_channels=2,
+        image_size=16,
+        patch_size=8,
+        embed_dim=dim,
+        depth=1,
+        num_heads=3,
+        layer_scale=0.5 if layer_scale else None,
+    )
     state = {k: v for k, v in source.state_dict().items() if k.startswith(("blocks.", "norm."))}
-    state.update({"cls_token": torch.randn(1, 1, dim), "pos_embed": torch.randn(1, 1 + 14 * 14, dim),
-                  "patch_embed.proj.weight": torch.randn(dim, 3, 16, 16),
-                  "patch_embed.proj.bias": torch.randn(dim), "head.weight": torch.randn(3, dim)})
+    state.update(
+        {
+            "cls_token": torch.randn(1, 1, dim),
+            "pos_embed": torch.randn(1, 1 + 14 * 14, dim),
+            "patch_embed.proj.weight": torch.randn(dim, 3, 16, 16),
+            "patch_embed.proj.bias": torch.randn(dim),
+            "head.weight": torch.randn(3, dim),
+        }
+    )
     if layer_scale:
         state["mask_token"] = torch.randn(1, dim)
     return {"model": state}
 
 
-@pytest.mark.parametrize(("name", "layer_scale"), [("deit_small_in1k", False),
-                                                   ("dinov2_vits14", True)])
+@pytest.mark.parametrize(
+    ("name", "layer_scale"), [("deit_small_in1k", False), ("dinov2_vits14", True)]
+)
 def test_vit3d_loads_and_inflates_2d_checkpoints(monkeypatch, name, layer_scale):
     """Pretrained 2D blocks load verbatim; patch and position embeddings are inflated."""
     checkpoint = _fake_checkpoint(12, layer_scale)
     monkeypatch.setattr(torch.hub, "load_state_dict_from_url", lambda *a, **k: checkpoint)
-    model = ViT3DBackbone(in_channels=2, image_size=16, patch_size=8, embed_dim=12, depth=1,
-                          num_heads=3, pretrained=name)
+    model = ViT3DBackbone(
+        in_channels=2,
+        image_size=16,
+        patch_size=8,
+        embed_dim=12,
+        depth=1,
+        num_heads=3,
+        pretrained=name,
+    )
     state = checkpoint["model"]
     assert torch.equal(model.blocks[0].attn.qkv.weight, state["blocks.0.attn.qkv.weight"])
     if layer_scale:
@@ -143,21 +170,33 @@ def test_vit3d_loads_and_inflates_2d_checkpoints(monkeypatch, name, layer_scale)
 
 
 def _tiny_dinov2_3d() -> DINOv2LightningModule:
-    backbone = ViT3DBackbone(in_channels=2, image_size=16, patch_size=4, embed_dim=12, depth=1,
-                             num_heads=3, drop_path=0.1)
+    backbone = ViT3DBackbone(
+        in_channels=2,
+        image_size=16,
+        patch_size=4,
+        embed_dim=12,
+        depth=1,
+        num_heads=3,
+        drop_path=0.1,
+    )
     return DINOv2LightningModule(
-        backbone=backbone, projector=DINOHead(12, 16, hidden_dim=16, bottleneck_dim=8),
+        backbone=backbone,
+        projector=DINOHead(12, 16, hidden_dim=16, bottleneck_dim=8),
         patch_head=DINOHead(12, 16, hidden_dim=16, bottleneck_dim=8),
-        loss_fn=DINOv2Loss(out_dim=16), max_epochs=1, weight_decay=0.04,
-        weight_decay_end=0.2, min_mask_block=2,
+        loss_fn=DINOv2Loss(out_dim=16),
+        max_epochs=1,
+        weight_decay=0.04,
+        weight_decay_end=0.2,
+        min_mask_block=2,
     )
 
 
 def test_dinov2_3d_step_freezes_prototypes_in_first_epoch():
     """Global 3D views are masked, local crops pass, and prototypes stay frozen at epoch 0."""
     model = _tiny_dinov2_3d()
-    views = [torch.rand(4, 2, 16, 16, 16) for _ in range(2)] + \
-            [torch.rand(4, 2, 8, 8, 8) for _ in range(2)]
+    views = [torch.rand(4, 2, 16, 16, 16) for _ in range(2)] + [
+        torch.rand(4, 2, 8, 8, 8) for _ in range(2)
+    ]
     loss = model.training_step({"image": views}, 0)
     loss.backward()
     assert torch.isfinite(loss)
@@ -166,7 +205,9 @@ def test_dinov2_3d_step_freezes_prototypes_in_first_epoch():
     assert model.projector.prototypes.grad is None and model.patch_head.prototypes.grad is None
     assert model.backbone.patch_embed.proj.weight.grad is not None
     assert all(p.grad is None for p in model.teacher_backbone.parameters())
-    assert all(m.drop_prob == 0 for m in model.teacher_backbone.modules() if hasattr(m, "drop_prob"))
+    assert all(
+        m.drop_prob == 0 for m in model.teacher_backbone.modules() if hasattr(m, "drop_prob")
+    )
 
 
 def test_dinov2_weight_decay_skips_one_dimensional_parameters():
@@ -180,6 +221,73 @@ def test_dinov2_weight_decay_skips_one_dimensional_parameters():
     assert optimized == {id(p) for p in model.trainable_parameters()}
 
 
+def test_dinov2_backbone_lr_mult_gives_the_encoder_its_own_groups():
+    """The student encoder learns at lr x mult; heads keep lr; every parameter once."""
+    model = _tiny_dinov2_3d()
+    model.backbone_lr_mult = 0.1
+    groups = model.optimizer_param_groups()
+    encoder = {id(p) for p in model.backbone.parameters()}
+    for group in groups:
+        kinds = {id(p) in encoder for p in group["params"]}
+        assert len(kinds) == 1
+        if kinds == {True}:
+            assert group["lr"] == pytest.approx(model.lr * 0.1)
+        else:
+            assert "lr" not in group
+    optimized = [id(p) for group in groups for p in group["params"]]
+    assert sorted(optimized) == sorted(id(p) for p in model.trainable_parameters())
+    lrs = {
+        id(p): g["lr"]
+        for g in model.configure_optimizers()["optimizer"].param_groups
+        for p in g["params"]
+    }
+    head = next(iter(model.projector.parameters()))
+    enc = next(iter(model.backbone.parameters()))
+    assert lrs[id(enc)] == pytest.approx(0.1 * lrs[id(head)])
+
+
+def test_dinov2_backbone_freeze_epochs_drop_only_encoder_gradients():
+    """While frozen, the student encoder gets no gradient; the heads still learn."""
+    model = _tiny_dinov2_3d()
+    model.backbone_freeze_epochs = 1
+    views = [torch.rand(4, 2, 16, 16, 16) for _ in range(2)]
+    model.training_step({"image": views}, 0).backward()
+    model.on_after_backward()
+    assert all(p.grad is None for p in model.backbone.parameters())
+    trainable_head = [p for n, p in model.projector.named_parameters() if "prototypes" not in n]
+    assert any(p.grad is not None for p in trainable_head)
+
+
+def test_dinov2_longitudinal_term_aligns_the_change_with_tau():
+    """LSSL term: tau is optimized without decay; the loss is 1 - cos over the pairs."""
+    model = _tiny_dinov2_3d()
+    model.enable_longitudinal(0.5, model.backbone.out_dim)
+    assert isinstance(model.long_tau, torch.nn.Parameter)
+    assert any(p is model.long_tau for p in model.parameters())
+    groups = model.optimizer_param_groups()
+    assert any(p is model.long_tau for g in groups if g["weight_decay"] == 0 for p in g["params"])
+    views = [torch.rand(4, 2, 16, 16, 16) for _ in range(2)]
+    a, b = torch.rand(4, 2, 16, 16, 16), torch.rand(4, 2, 16, 16, 16)
+    batch = {"image": views, "long_a": a, "long_b": b}
+    model.eval()  # deterministic encoder (no drop path) to compare with the formula
+    with torch.no_grad():
+        change = model.backbone(b) - model.backbone(a)
+        expected = (
+            1 - torch.nn.functional.cosine_similarity(change, model.long_tau[None], dim=1)
+        ).mean()
+        assert model._longitudinal_loss(batch) == pytest.approx(float(expected), abs=1e-5)
+    model.train()
+    model.training_step(batch, 0).backward()
+    assert model.long_tau.grad is not None and model.long_tau.grad.abs().sum() > 0
+
+
+def test_dinov2_longitudinal_needs_pairs_in_the_batch():
+    model = _tiny_dinov2_3d()
+    model.enable_longitudinal(1.0, model.backbone.out_dim)
+    with pytest.raises(RuntimeError, match="pair_min_days"):
+        model.training_step({"image": [torch.rand(4, 2, 16, 16, 16) for _ in range(2)]}, 0)
+
+
 def test_dino_head_batch_norm_removes_the_shared_component():
     """With use_bn, inputs that differ only by a tiny offset still get distinct scores."""
     torch.manual_seed(0)
@@ -187,7 +295,8 @@ def test_dino_head_batch_norm_removes_the_shared_component():
     x = common + 0.01 * torch.randn(8, 12)
     plain = DINOHead(12, out_dim=32, hidden_dim=16, bottleneck_dim=8)
     normed = DINOHead(12, out_dim=32, hidden_dim=16, bottleneck_dim=8, use_bn=True)
-    spread = {name: head(x).std(dim=0).mean().item() for name, head in
-              (("plain", plain), ("bn", normed))}
+    spread = {
+        name: head(x).std(dim=0).mean().item() for name, head in (("plain", plain), ("bn", normed))
+    }
     assert spread["bn"] > 10 * spread["plain"]
     assert any(isinstance(m, torch.nn.BatchNorm1d) for m in normed.mlp)

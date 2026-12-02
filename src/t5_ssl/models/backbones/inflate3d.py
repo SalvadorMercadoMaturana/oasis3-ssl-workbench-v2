@@ -29,9 +29,16 @@ class LayerNorm3d(nn.LayerNorm):
 def inflate_conv(conv: nn.Conv2d, in_channels: int | None = None) -> nn.Conv3d:
     """Conv2d -> Conv3d; `in_channels` re-targets a stem from RGB to grey channels."""
     k = conv.kernel_size[0]
-    new = nn.Conv3d(in_channels or conv.in_channels, conv.out_channels, k,
-                    stride=conv.stride[0], padding=conv.padding[0], dilation=conv.dilation[0],
-                    groups=conv.groups, bias=conv.bias is not None)
+    new = nn.Conv3d(
+        in_channels or conv.in_channels,
+        conv.out_channels,
+        k,
+        stride=conv.stride[0],
+        padding=conv.padding[0],
+        dilation=conv.dilation[0],
+        groups=conv.groups,
+        bias=conv.bias is not None,
+    )
     with torch.no_grad():
         weight = conv.weight.unsqueeze(2).repeat(1, 1, k, 1, 1) / k
         if in_channels is not None and in_channels != conv.in_channels:

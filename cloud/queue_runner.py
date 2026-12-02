@@ -58,7 +58,7 @@ def main() -> None:
         while pending and len(running) < args.parallel:
             name, rest = pending.pop(0)
             if rest and rest[0].startswith("script:"):
-                cmd = [sys.executable, rest[0][len("script:"):], *rest[1:]]
+                cmd = [sys.executable, rest[0][len("script:") :], *rest[1:]]
             else:
                 cmd = [sys.executable, "train.py", *rest]
             log = (logs / f"{name}.log").open("w")

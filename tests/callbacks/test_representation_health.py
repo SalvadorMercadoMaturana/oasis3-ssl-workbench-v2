@@ -25,8 +25,12 @@ class PairedSubjectDataset(Dataset):
     def __getitem__(self, index: int) -> dict:
         generator = torch.Generator().manual_seed(index // 2)
         base = torch.rand(self.n_channels, self.size, self.size, generator=generator)
-        view1 = base + 0.001 * torch.randn(base.shape, generator=torch.Generator().manual_seed(index))
-        view2 = base + 0.001 * torch.randn(base.shape, generator=torch.Generator().manual_seed(index + 100))
+        view1 = base + 0.001 * torch.randn(
+            base.shape, generator=torch.Generator().manual_seed(index)
+        )
+        view2 = base + 0.001 * torch.randn(
+            base.shape, generator=torch.Generator().manual_seed(index + 100)
+        )
         return {"image": (view1, view2), "subject": f"sub-{index // 2:02d}"}
 
 
@@ -82,7 +86,9 @@ class FakeTrainer:
 
 def test_measure_reports_core_health_metrics():
     """A basic pass must produce rank, spread, and similarity-gap diagnostics."""
-    callback = RepresentationHealthCallback(PairedSubjectDataset(), output_dir="unused", batch_size=4)
+    callback = RepresentationHealthCallback(
+        PairedSubjectDataset(), output_dir="unused", batch_size=4
+    )
     result = callback._measure(FakeModule(TinyBackbone()))
     assert "effective_rank" in result
     assert "mean_feature_std" in result
@@ -95,8 +101,11 @@ def test_neighbor_dataset_drives_neighbor_retrieval():
     neighbor = SingleViewDataset()
     group_ids = [str(i // 2) for i in range(len(neighbor))]
     callback = RepresentationHealthCallback(
-        PairedSubjectDataset(), output_dir="unused", batch_size=4,
-        neighbor_dataset=neighbor, neighbor_group_ids=group_ids,
+        PairedSubjectDataset(),
+        output_dir="unused",
+        batch_size=4,
+        neighbor_dataset=neighbor,
+        neighbor_group_ids=group_ids,
     )
     result = callback._measure(FakeModule(TinyBackbone()))
     assert "neighbor_slice_retrieval_top1" in result
@@ -107,7 +116,11 @@ def test_age_and_sex_maps_add_association_metrics():
     ages = {f"sub-{i:02d}": 60.0 + i for i in range(6)}
     sexes = {f"sub-{i:02d}": "f" if i % 2 else "m" for i in range(6)}
     callback = RepresentationHealthCallback(
-        PairedSubjectDataset(), output_dir="unused", batch_size=4, ages=ages, sexes=sexes,
+        PairedSubjectDataset(),
+        output_dir="unused",
+        batch_size=4,
+        ages=ages,
+        sexes=sexes,
     )
     result = callback._measure(FakeModule(TinyBackbone()))
     assert "age_r2" in result
@@ -118,7 +131,10 @@ def test_age_and_sex_maps_add_association_metrics():
 def test_on_validation_epoch_end_writes_history_and_skips_sanity_check(tmp_path):
     """The callback must skip Lightning's sanity check and persist a JSON history."""
     callback = RepresentationHealthCallback(
-        PairedSubjectDataset(), output_dir=tmp_path, batch_size=4, every_n_epochs=1,
+        PairedSubjectDataset(),
+        output_dir=tmp_path,
+        batch_size=4,
+        every_n_epochs=1,
     )
     module = FakeModule(TinyBackbone())
     callback.on_validation_epoch_end(FakeTrainer(epoch=0, sanity=True), module)
@@ -136,7 +152,10 @@ def test_on_validation_epoch_end_writes_history_and_skips_sanity_check(tmp_path)
 def test_every_n_epochs_skips_intermediate_epochs(tmp_path):
     """A cadence of 2 should only measure on even epochs."""
     callback = RepresentationHealthCallback(
-        PairedSubjectDataset(), output_dir=tmp_path, batch_size=4, every_n_epochs=2,
+        PairedSubjectDataset(),
+        output_dir=tmp_path,
+        batch_size=4,
+        every_n_epochs=2,
     )
     module = FakeModule(TinyBackbone())
     callback.on_validation_epoch_end(FakeTrainer(epoch=0), module)

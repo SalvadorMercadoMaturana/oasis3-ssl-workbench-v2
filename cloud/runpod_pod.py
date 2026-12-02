@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / "cloud" / "state" / "pod.json"
 # Machines whose containers could not initialize CUDA (one machineId per line).
 BAD_MACHINES = ROOT / "cloud" / "state" / "bad_machines.txt"
-API ="https://api.runpod.io/graphql"
+API = "https://api.runpod.io/graphql"
 IMAGE = "runpod/pytorch:2.4.0-py3.11-cuda12.4.1-devel-ubuntu22.04"
 # (gpu type id, cloud) in order of preference; prices are checked live. The RTX
 # 5090 community pods (0.69 USD/h, 32 GB, ~20 vCPU) beat the 4090 for these
@@ -67,9 +67,15 @@ def api_key() -> str:
 
 def gql(query: str, variables: dict | None = None) -> dict:
     body = json.dumps({"query": query, "variables": variables or {}}).encode()
-    request = urllib.request.Request(API, data=body, headers={
-        "Content-Type": "application/json", "Authorization": f"Bearer {api_key()}",
-        "User-Agent": "oasis3-ssl-workbench"})
+    request = urllib.request.Request(
+        API,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key()}",
+            "User-Agent": "oasis3-ssl-workbench",
+        },
+    )
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             doc = json.load(response)
@@ -87,8 +93,11 @@ def load_state() -> dict:
 def bad_machines() -> set[str]:
     if not BAD_MACHINES.is_file():
         return set()
-    return {line.split()[0] for line in BAD_MACHINES.read_text(encoding="utf-8").splitlines()
-            if line.strip() and not line.startswith("#")}
+    return {
+        line.split()[0]
+        for line in BAD_MACHINES.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    }
 
 
 def save_state(state: dict) -> None:
@@ -102,8 +111,14 @@ def now() -> str:
 
 def prices() -> dict[str, dict[str, float | None]]:
     data = gql("query { gpuTypes { id securePrice communityPrice memoryInGb } }")
-    return {g["id"]: {"SECURE": g["securePrice"], "COMMUNITY": g["communityPrice"],
-                      "memory": g["memoryInGb"]} for g in data["gpuTypes"]}
+    return {
+        g["id"]: {
+            "SECURE": g["securePrice"],
+            "COMMUNITY": g["communityPrice"],
+            "memory": g["memoryInGb"],
+        }
+        for g in data["gpuTypes"]
+    }
 
 
 def create(args: argparse.Namespace) -> None:
@@ -117,23 +132,44 @@ def create(args: argparse.Namespace) -> None:
         id costPerHr machineId machine { gpuDisplayName } } }"""
     tried, held = [], []  # held: pods on avoided machines, kept until a good one is found
     avoid = bad_machines() | set(filter(None, (args.avoid or "").split(",")))
-    preference = [(g, c) for g, c in PREFERENCE
-                  if not args.only or any(o.lower() in g.lower() for o in args.only.split(","))]
+    preference = [
+        (g, c)
+        for g, c in PREFERENCE
+        if not args.only or any(o.lower() in g.lower() for o in args.only.split(","))
+    ]
     for gpu, cloud in preference:
         price = (table.get(gpu) or {}).get(cloud)
         if not price or price > args.max_price:
             tried.append(f"{gpu}/{cloud}: price {price} > {args.max_price} or unlisted")
             continue
         for vcpu in VCPU_STEPS:
-            payload = {"cloudType": cloud, "gpuCount": 1, "gpuTypeId": gpu,
-                       "name": args.name, "imageName": args.image,
-                       "containerDiskInGb": args.disk, "volumeInGb": args.volume,
-                       "volumeMountPath": "/workspace", "ports": "22/tcp,8888/http",
-                       "minVcpuCount": vcpu, "minMemoryInGb": args.min_ram,
-                       "supportPublicIp": True, "startSsh": True,
-                       "allowedCudaVersions": ["12.4", "12.5", "12.6", "12.7", "12.8", "12.9",
-                                               "13.0", "13.1", "13.2"],
-                       "env": [{"key": "PUBLIC_KEY", "value": pubkey}]}
+            payload = {
+                "cloudType": cloud,
+                "gpuCount": 1,
+                "gpuTypeId": gpu,
+                "name": args.name,
+                "imageName": args.image,
+                "containerDiskInGb": args.disk,
+                "volumeInGb": args.volume,
+                "volumeMountPath": "/workspace",
+                "ports": "22/tcp,8888/http",
+                "minVcpuCount": vcpu,
+                "minMemoryInGb": args.min_ram,
+                "supportPublicIp": True,
+                "startSsh": True,
+                "allowedCudaVersions": [
+                    "12.4",
+                    "12.5",
+                    "12.6",
+                    "12.7",
+                    "12.8",
+                    "12.9",
+                    "13.0",
+                    "13.1",
+                    "13.2",
+                ],
+                "env": [{"key": "PUBLIC_KEY", "value": pubkey}],
+            }
             try:
                 pod = gql(mutation, {"input": payload})["podFindAndDeployOnDemand"]
             except RuntimeError as exc:
@@ -151,10 +187,19 @@ def create(args: argparse.Namespace) -> None:
                 terminate_pod(pod["id"])
                 tried.append(f"{gpu}/{cloud}: billed {pod['costPerHr']} > {args.max_price}")
                 break
-            save_state({"id": pod["id"], "gpu": gpu, "cloud": cloud, "min_vcpu": vcpu,
-                        "cost_per_hr": float(pod["costPerHr"]), "created_at": now(),
-                        "image": args.image, "machine": pod.get("machine"),
-                        "machine_id": pod.get("machineId")})
+            save_state(
+                {
+                    "id": pod["id"],
+                    "gpu": gpu,
+                    "cloud": cloud,
+                    "min_vcpu": vcpu,
+                    "cost_per_hr": float(pod["costPerHr"]),
+                    "created_at": now(),
+                    "image": args.image,
+                    "machine": pod.get("machine"),
+                    "machine_id": pod.get("machineId"),
+                }
+            )
             for held_id in held:
                 terminate_pod(held_id)
             print(json.dumps(load_state(), indent=2))
@@ -215,15 +260,28 @@ def cost(args: argparse.Namespace) -> None:
     del args
     state = load_state()
     start = datetime.fromisoformat(state["created_at"])
-    end = datetime.fromisoformat(state["terminated_at"]) if state.get("terminated_at") \
+    end = (
+        datetime.fromisoformat(state["terminated_at"])
+        if state.get("terminated_at")
         else datetime.now(UTC)
+    )
     hours = (end - start).total_seconds() / 3600
     me = gql("query { myself { clientBalance currentSpendPerHr } }")["myself"]
-    print(json.dumps({"pod": state["id"], "gpu": state["gpu"], "cloud": state["cloud"],
-                      "cost_per_hr": state["cost_per_hr"], "hours": round(hours, 3),
-                      "estimated_cost_usd": round(hours * state["cost_per_hr"], 3),
-                      "balance_usd": me["clientBalance"],
-                      "current_spend_per_hr": me["currentSpendPerHr"]}, indent=2))
+    print(
+        json.dumps(
+            {
+                "pod": state["id"],
+                "gpu": state["gpu"],
+                "cloud": state["cloud"],
+                "cost_per_hr": state["cost_per_hr"],
+                "hours": round(hours, 3),
+                "estimated_cost_usd": round(hours * state["cost_per_hr"], 3),
+                "balance_usd": me["clientBalance"],
+                "current_spend_per_hr": me["currentSpendPerHr"],
+            },
+            indent=2,
+        )
+    )
 
 
 def main() -> None:
@@ -238,8 +296,11 @@ def main() -> None:
     c.add_argument("--volume", type=int, default=20, help="/workspace volume (GB)")
     c.add_argument("--min-ram", type=int, default=30)
     c.add_argument("--only", default=None, help="comma list of GPU name fragments, e.g. 5090,4090")
-    c.add_argument("--avoid", default=None,
-                   help="comma list of machineIds to skip (besides cloud/state/bad_machines.txt)")
+    c.add_argument(
+        "--avoid",
+        default=None,
+        help="comma list of machineIds to skip (besides cloud/state/bad_machines.txt)",
+    )
     w = sub.add_parser("wait")
     w.add_argument("--timeout", type=int, default=900)
     sub.add_parser("status")

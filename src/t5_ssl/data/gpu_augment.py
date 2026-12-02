@@ -47,14 +47,17 @@ def tio_bspline_grid(size: int, control_points: int) -> tuple[list[np.ndarray], 
     if key not in _TIO_GRIDS:
         import SimpleITK as sitk  # noqa: N813
         from torchio.data.io import nib_to_sitk
-        image = nib_to_sitk(np.zeros((1, size, size, size), np.float32), np.eye(4),
-                            force_3d=True)
+
+        image = nib_to_sitk(np.zeros((1, size, size, size), np.float32), np.eye(4), force_3d=True)
         coefficients = sitk.BSplineTransformInitializer(
-            image, [control_points - 3] * 3).GetCoefficientImages()[0]
+            image, [control_points - 3] * 3
+        ).GetCoefficientImages()[0]
         image_dir = np.array(image.GetDirection()).reshape(3, 3)
         grid_dir = np.array(coefficients.GetDirection()).reshape(3, 3)
-        if not (np.allclose(image_dir, np.diag(image_dir.diagonal()))
-                and np.allclose(grid_dir, np.eye(3))):
+        if not (
+            np.allclose(image_dir, np.diag(image_dir.diagonal()))
+            and np.allclose(grid_dir, np.eye(3))
+        ):
             raise RuntimeError("unexpected SimpleITK directions for the B-spline grid")
         origin, spacing = np.array(coefficients.GetOrigin()), np.array(coefficients.GetSpacing())
         image_origin = np.array(image.GetOrigin())
@@ -69,12 +72,27 @@ def tio_bspline_grid(size: int, control_points: int) -> tuple[list[np.ndarray], 
     return _TIO_GRIDS[key]
 
 
-def tio_control_points(batch: int, control_points: int, max_displacement: float,
-                       locked_borders: int = 2, device: torch.device | str = "cpu",
-                       generator: torch.Generator | None = None) -> torch.Tensor:
+def tio_control_points(
+    batch: int,
+    control_points: int,
+    max_displacement: float,
+    locked_borders: int = 2,
+    device: torch.device | str = "cpu",
+    generator: torch.Generator | None = None,
+) -> torch.Tensor:
     """``(batch, cp, cp, cp, 3)`` displacements (mm) drawn as TorchIO's ``get_params``."""
-    coarse = (torch.rand((batch, control_points, control_points, control_points, 3),
-                         device=device, generator=generator) - 0.5) * 2 * max_displacement
+    coarse = (
+        (
+            torch.rand(
+                (batch, control_points, control_points, control_points, 3),
+                device=device,
+                generator=generator,
+            )
+            - 0.5
+        )
+        * 2
+        * max_displacement
+    )
     for i in range(locked_borders):  # TorchIO locks the first two grid axes only
         coarse[:, i] = 0
         coarse[:, -1 - i] = 0
@@ -83,21 +101,27 @@ def tio_control_points(batch: int, control_points: int, max_displacement: float,
     return coarse
 
 
-def tio_elastic_deform(x: torch.Tensor, num_control_points: int = 7,
-                       max_displacement: float = 7.5, locked_borders: int = 2,
-                       control_points: torch.Tensor | None = None,
-                       generator: torch.Generator | None = None) -> torch.Tensor:
+def tio_elastic_deform(
+    x: torch.Tensor,
+    num_control_points: int = 7,
+    max_displacement: float = 7.5,
+    locked_borders: int = 2,
+    control_points: torch.Tensor | None = None,
+    generator: torch.Generator | None = None,
+) -> torch.Tensor:
     """TorchIO's elastic deformation of every cube of ``x`` ``(B, C, n, n, n)``, one field each."""
     if x.ndim != 5 or not x.shape[2] == x.shape[3] == x.shape[4]:
         raise ValueError("tio_elastic_deform expects (B, C, n, n, n) cubes")
     batch, n = x.shape[0], x.shape[2]
     if control_points is None:
-        control_points = tio_control_points(batch, num_control_points, max_displacement,
-                                            locked_borders, x.device, generator)
+        control_points = tio_control_points(
+            batch, num_control_points, max_displacement, locked_borders, x.device, generator
+        )
     weights, signs = tio_bspline_grid(n, control_points.shape[1])
     w0, w1, w2 = (torch.as_tensor(w, dtype=torch.float32, device=x.device) for w in weights)
-    field = torch.einsum("ai,bj,ck,nijkd->ndabc", w0, w1, w2,
-                         control_points.to(x.device, torch.float32))  # physical mm (LPS)
+    field = torch.einsum(
+        "ai,bj,ck,nijkd->ndabc", w0, w1, w2, control_points.to(x.device, torch.float32)
+    )  # physical mm (LPS)
     # Output voxel v samples the input at v + direction^-1 * displacement (1 mm voxels).
     index = torch.arange(n, device=x.device, dtype=torch.float32)
     base = torch.stack(torch.meshgrid(index, index, index, indexing="ij"))
@@ -107,30 +131,45 @@ def tio_elastic_deform(x: torch.Tensor, num_control_points: int = 7,
     grid = torch.stack((q[:, 2], q[:, 1], q[:, 0]), dim=-1) * (2 / (n - 1)) - 1
     # ITK's linear interpolator clamps neighbours inside the buffer (border padding) and
     # returns the default value (TorchIO: the channel minimum) outside [-0.5, n - 0.5].
-    out = F.grid_sample(x.float(), grid, mode="bilinear", padding_mode="border",
-                        align_corners=True)
+    out = F.grid_sample(
+        x.float(), grid, mode="bilinear", padding_mode="border", align_corners=True
+    )
     fill = x.float().amin(dim=(2, 3, 4), keepdim=True)
     return torch.where(inside, out, fill).to(x.dtype)
 
 
-def elastic_deform(x: torch.Tensor, max_displacement: float = 2.0, control_points: int = 7,
-                   generator: torch.Generator | None = None) -> torch.Tensor:
+def elastic_deform(
+    x: torch.Tensor,
+    max_displacement: float = 2.0,
+    control_points: int = 7,
+    generator: torch.Generator | None = None,
+) -> torch.Tensor:
     """Deform every volume of ``x`` ``(B, C, D, H, W)`` with its own smooth random field."""
     if x.ndim != 5:
         raise ValueError("elastic_deform expects (B, C, D, H, W) volumes")
     batch, _, depth, height, width = x.shape
-    coarse = (torch.rand((batch, 3, control_points, control_points, control_points),
-                         device=x.device, dtype=torch.float32, generator=generator) * 2 - 1)
+    coarse = (
+        torch.rand(
+            (batch, 3, control_points, control_points, control_points),
+            device=x.device,
+            dtype=torch.float32,
+            generator=generator,
+        )
+        * 2
+        - 1
+    )
     coarse = coarse * max_displacement
     coarse[:, :, [0, -1], :, :] = 0
     coarse[:, :, :, [0, -1], :] = 0
     coarse[:, :, :, :, [0, -1]] = 0
-    field = F.interpolate(coarse, size=(depth, height, width), mode="trilinear",
-                          align_corners=True)  # voxels, channels = (depth, height, width)
+    field = F.interpolate(
+        coarse, size=(depth, height, width), mode="trilinear", align_corners=True
+    )  # voxels, channels = (depth, height, width)
     theta = torch.eye(3, 4, device=x.device).expand(batch, 3, 4)
     grid = F.affine_grid(theta, list(x.shape), align_corners=False)  # (..., 3) = (x=W, y=H, z=D)
     scale = torch.tensor([2.0 / width, 2.0 / height, 2.0 / depth], device=x.device)
     grid = grid + field.permute(0, 2, 3, 4, 1).flip(-1) * scale
-    out = F.grid_sample(x.float(), grid, mode="bilinear", padding_mode="border",
-                        align_corners=False)
+    out = F.grid_sample(
+        x.float(), grid, mode="bilinear", padding_mode="border", align_corners=False
+    )
     return out.to(x.dtype)

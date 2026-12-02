@@ -36,8 +36,9 @@ URL = "https://huggingface.co/TencentMedicalNet/MedicalNet-Resnet{depth}/resolve
 
 
 def _conv3(in_planes: int, out_planes: int, stride: int = 1, dilation: int = 1) -> nn.Conv3d:
-    return nn.Conv3d(in_planes, out_planes, 3, stride=stride, padding=dilation,
-                     dilation=dilation, bias=False)
+    return nn.Conv3d(
+        in_planes, out_planes, 3, stride=stride, padding=dilation, dilation=dilation, bias=False
+    )
 
 
 class ShortcutA(nn.Module):
@@ -57,8 +58,14 @@ class BasicBlock(nn.Module):
 
     expansion = 1
 
-    def __init__(self, inplanes: int, planes: int, stride: int = 1, dilation: int = 1,
-                 downsample: nn.Module | None = None) -> None:
+    def __init__(
+        self,
+        inplanes: int,
+        planes: int,
+        stride: int = 1,
+        dilation: int = 1,
+        downsample: nn.Module | None = None,
+    ) -> None:
         super().__init__()
         self.conv1 = _conv3(inplanes, planes, stride, dilation)
         self.bn1 = nn.BatchNorm3d(planes)
@@ -79,8 +86,14 @@ class Bottleneck(nn.Module):
 
     expansion = 4
 
-    def __init__(self, inplanes: int, planes: int, stride: int = 1, dilation: int = 1,
-                 downsample: nn.Module | None = None) -> None:
+    def __init__(
+        self,
+        inplanes: int,
+        planes: int,
+        stride: int = 1,
+        dilation: int = 1,
+        downsample: nn.Module | None = None,
+    ) -> None:
         super().__init__()
         self.conv1 = nn.Conv3d(inplanes, planes, 1, bias=False)
         self.bn1 = nn.BatchNorm3d(planes)
@@ -133,17 +146,20 @@ class MedicalNetBackbone(BaseBackbone):
         if pretrained:
             self.load_medicalnet()
 
-    def _layer(self, block: type, planes: int, blocks: int, stride: int = 1,
-               dilation: int = 1) -> nn.Sequential:
+    def _layer(
+        self, block: type, planes: int, blocks: int, stride: int = 1, dilation: int = 1
+    ) -> nn.Sequential:
         downsample: nn.Module | None = None
         if stride != 1 or self.inplanes != planes * block.expansion:
             if self.shortcut == "A":
                 downsample = ShortcutA(planes * block.expansion, stride)
             else:
                 downsample = nn.Sequential(
-                    nn.Conv3d(self.inplanes, planes * block.expansion, 1, stride=stride,
-                              bias=False),
-                    nn.BatchNorm3d(planes * block.expansion))
+                    nn.Conv3d(
+                        self.inplanes, planes * block.expansion, 1, stride=stride, bias=False
+                    ),
+                    nn.BatchNorm3d(planes * block.expansion),
+                )
         layers = [block(self.inplanes, planes, stride, dilation, downsample)]
         self.inplanes = planes * block.expansion
         layers += [block(self.inplanes, planes, dilation=dilation) for _ in range(1, blocks)]
@@ -155,9 +171,10 @@ class MedicalNetBackbone(BaseBackbone):
 
     def checkpoint_path(self) -> Path:
         name = f"resnet_{self.depth}_23dataset.pth"
-        folder = Path(os.environ.get("MEDICALNET_DIR") or
-                      Path(os.environ.get("TORCH_HOME", Path.home() / ".cache" / "torch"))
-                      / "medicalnet")
+        folder = Path(
+            os.environ.get("MEDICALNET_DIR")
+            or Path(os.environ.get("TORCH_HOME", Path.home() / ".cache" / "torch")) / "medicalnet"
+        )
         path = folder / name
         if not path.is_file():
             folder.mkdir(parents=True, exist_ok=True)
@@ -170,16 +187,22 @@ class MedicalNetBackbone(BaseBackbone):
         # weights_only: a downloaded file is never unpickled as arbitrary objects
         state = torch.load(self.checkpoint_path(), map_location="cpu", weights_only=True)
         state = state.get("state_dict", state)
-        state = {k.removeprefix("module."): v for k, v in state.items()
-                 if not k.removeprefix("module.").startswith("conv_seg")}
+        state = {
+            k.removeprefix("module."): v
+            for k, v in state.items()
+            if not k.removeprefix("module.").startswith("conv_seg")
+        }
         stem = state["conv1.weight"]
         if stem.shape[1] != self.in_channels:  # grey kernel shared by every input channel
-            state["conv1.weight"] = stem.sum(1, keepdim=True).repeat(
-                1, self.in_channels, 1, 1, 1) / self.in_channels
+            state["conv1.weight"] = (
+                stem.sum(1, keepdim=True).repeat(1, self.in_channels, 1, 1, 1) / self.in_channels
+            )
         missing, unexpected = self.load_state_dict(state, strict=False)
         if missing or unexpected:
-            raise RuntimeError(f"MedicalNet-{self.depth} checkpoint mismatch: missing "
-                               f"{missing[:5]}, unexpected {unexpected[:5]}")
+            raise RuntimeError(
+                f"MedicalNet-{self.depth} checkpoint mismatch: missing "
+                f"{missing[:5]}, unexpected {unexpected[:5]}"
+            )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.maxpool(self.relu(self.bn1(self.conv1(x))))

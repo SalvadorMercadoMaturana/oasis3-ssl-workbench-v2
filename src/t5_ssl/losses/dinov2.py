@@ -66,9 +66,15 @@ class DINOv2Loss(nn.Module):
     """Combine crossed CLS distillation, iBOT patch prediction and KoLeo spread."""
 
     def __init__(
-        self, out_dim: int, student_temp: float = 0.1, teacher_temp: float = 0.04,
-        center_momentum: float = 0.9, ibot_weight: float = 1.0, koleo_weight: float = 0.1,
-        centering: str = "sinkhorn_knopp", sinkhorn_iterations: int = 3,
+        self,
+        out_dim: int,
+        student_temp: float = 0.1,
+        teacher_temp: float = 0.04,
+        center_momentum: float = 0.9,
+        ibot_weight: float = 1.0,
+        koleo_weight: float = 0.1,
+        centering: str = "sinkhorn_knopp",
+        sinkhorn_iterations: int = 3,
         patch_out_dim: int | None = None,
     ) -> None:
         super().__init__()
@@ -95,12 +101,19 @@ class DINOv2Loss(nn.Module):
 
     def _cross_entropy(self, student: torch.Tensor, teacher_probs: torch.Tensor) -> torch.Tensor:
         """Per-row cross-entropy of the student softmax against teacher probabilities."""
-        return -(teacher_probs * F.log_softmax(student.float() / self.student_temp, dim=-1)).sum(-1)
+        return -(teacher_probs * F.log_softmax(student.float() / self.student_temp, dim=-1)).sum(
+            -1
+        )
 
     def forward(
-        self, student_cls: list[torch.Tensor], teacher_cls: list[torch.Tensor],
-        student_patches: list[torch.Tensor], teacher_patches: list[torch.Tensor],
-        patch_weights: list[torch.Tensor], backbone_cls: list[torch.Tensor], *,
+        self,
+        student_cls: list[torch.Tensor],
+        teacher_cls: list[torch.Tensor],
+        student_patches: list[torch.Tensor],
+        teacher_patches: list[torch.Tensor],
+        patch_weights: list[torch.Tensor],
+        backbone_cls: list[torch.Tensor],
+        *,
         update_center: bool = False,
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """Compute the DINOv2 objective.
@@ -129,8 +142,12 @@ class DINOv2Loss(nn.Module):
         teacher_logits = torch.cat(teacher_cls)
         with torch.no_grad():
             teacher_probs = self._teacher_probs(teacher_logits, self.cls_center).split(batch)
-        cls_terms = [self._cross_entropy(student_cls[j], teacher_probs[i]).mean()
-                     for i in range(n_global) for j in range(len(student_cls)) if j != i]
+        cls_terms = [
+            self._cross_entropy(student_cls[j], teacher_probs[i]).mean()
+            for i in range(n_global)
+            for j in range(len(student_cls))
+            if j != i
+        ]
         dino = torch.stack(cls_terms).mean()
 
         student_patch = torch.cat(student_patches)
@@ -148,11 +165,13 @@ class DINOv2Loss(nn.Module):
 
         if update_center and self.centering == "softmax":
             with torch.no_grad():
-                self.cls_center.lerp_(teacher_logits.float().mean(0, keepdim=True),
-                                      1 - self.center_momentum)
+                self.cls_center.lerp_(
+                    teacher_logits.float().mean(0, keepdim=True), 1 - self.center_momentum
+                )
                 if teacher_patch.shape[0] > 0:
-                    self.patch_center.lerp_(teacher_patch.float().mean(0, keepdim=True),
-                                            1 - self.center_momentum)
+                    self.patch_center.lerp_(
+                        teacher_patch.float().mean(0, keepdim=True), 1 - self.center_momentum
+                    )
 
         with torch.no_grad():
             probs = torch.cat(teacher_probs)
@@ -162,9 +181,12 @@ class DINOv2Loss(nn.Module):
             seen.index_fill_(0, probs.argmax(-1), 1.0)
             unique = seen.sum() / probs.shape[0]
         metrics = {
-            "dino": dino.detach(), "ibot": ibot.detach(), "koleo": spread.detach(),
+            "dino": dino.detach(),
+            "ibot": ibot.detach(),
+            "koleo": spread.detach(),
             # Collapse monitors (DINO paper, Fig. 7): entropy ~ ln(K) is uniform collapse.
-            "teacher_entropy": entropy, "dino_kl": dino.detach() - entropy,
+            "teacher_entropy": entropy,
+            "dino_kl": dino.detach() - entropy,
             "teacher_entropy_frac": entropy / math.log(self.out_dim),
             "teacher_unique_frac": unique,
         }

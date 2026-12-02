@@ -125,10 +125,12 @@ def test_ad_hc_centroid_distance_separated_groups():
     rng = np.random.default_rng(0)
     subjects = [f"ad{i}" for i in range(10)] + [f"hc{i}" for i in range(10)]
     groups = {s: ("AD" if s.startswith("ad") else "HC") for s in subjects}
-    embeddings = np.concatenate([
-        rng.normal(loc=5.0, scale=0.1, size=(10, 8)),
-        rng.normal(loc=-5.0, scale=0.1, size=(10, 8)),
-    ])
+    embeddings = np.concatenate(
+        [
+            rng.normal(loc=5.0, scale=0.1, size=(10, 8)),
+            rng.normal(loc=-5.0, scale=0.1, size=(10, 8)),
+        ]
+    )
     distance = ad_hc_centroid_distance(embeddings, subjects, groups)
     assert distance > 5.0
 

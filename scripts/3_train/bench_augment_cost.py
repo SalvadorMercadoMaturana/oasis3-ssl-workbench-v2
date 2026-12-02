@@ -22,7 +22,7 @@ from omegaconf import OmegaConf
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from t5_ssl import recipes  # noqa: E402
-from t5_ssl.data.roi3d import build_roi3d_transforms  # noqa: E402
+from t5_ssl.data.views3d import build_roi3d_transforms  # noqa: E402
 
 
 def main() -> None:
@@ -33,23 +33,32 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=16)
     args = parser.parse_args()
     torch.set_num_threads(1)
-    print(f"{'ROI':>7} {'receta':>9} {'ms/muestra':>11} {'s/época CPU':>12}  (workers={args.workers})")
+    print(
+        f"{'ROI':>7} {'receta':>9} {'ms/muestra':>11} {'s/época CPU':>12}  (workers={args.workers})"
+    )
     for roi in args.rois:
         spec = recipes.ROIS[roi]
         cubes = np.load(ROOT / f"data/roi3d/{spec['cache']}.npy", mmap_mode="r")
-        batch = [torch.from_numpy(np.asarray(cubes[i], dtype=np.float32))
-                 for i in range(args.samples)]
+        batch = [
+            torch.from_numpy(np.asarray(cubes[i], dtype=np.float32)) for i in range(args.samples)
+        ]
         for recipe in args.recipes:
-            cfg = OmegaConf.create({"data": {"roi_size": spec["size"]},
-                                    "augmentation": recipes.aug_spec(recipe, spec["size"])})
+            cfg = OmegaConf.create(
+                {
+                    "data": {"roi_size": spec["size"]},
+                    "augmentation": recipes.aug_spec(recipe, spec["size"]),
+                }
+            )
             transform = build_roi3d_transforms(cfg)[0]
             transform(batch[0])
             start = time.perf_counter()
             for cube in batch:
                 transform(cube)
             ms = 1000 * (time.perf_counter() - start) / len(batch)
-            print(f"{roi:>7} {recipe:>9} {ms:11.1f} {366 * ms / 1000 / args.workers:12.1f}",
-                  flush=True)
+            print(
+                f"{roi:>7} {recipe:>9} {ms:11.1f} {366 * ms / 1000 / args.workers:12.1f}",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":

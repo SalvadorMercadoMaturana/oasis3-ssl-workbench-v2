@@ -50,15 +50,24 @@ def test_imports_stay_in_their_folder(path: Path) -> None:
     if _rel(path) in KNOWN_BROKEN:
         pytest.skip("known broken legacy script")
     folder_of = {p.stem: p.parent.name for p in ALL_PY}
-    foreign = sorted(f"{folder_of[name]}/{name}" for name in _imported_names(path)
-                     if name in folder_of and folder_of[name] != path.parent.name)
+    foreign = sorted(
+        f"{folder_of[name]}/{name}"
+        for name in _imported_names(path)
+        if name in folder_of and folder_of[name] != path.parent.name
+    )
     assert not foreign, f"{_rel(path)} imports scripts of other folders: {foreign}"
 
 
-@pytest.mark.parametrize("readme, folders", [("README.md", STAGES), ("legacy/README.md", ("legacy",))])
+@pytest.mark.parametrize(
+    "readme, folders", [("README.md", STAGES), ("legacy/README.md", ("legacy",))]
+)
 def test_every_script_is_documented(readme: str, folders: tuple[str, ...]) -> None:
     text = (SCRIPTS / readme).read_text(encoding="utf-8")
-    scripts = [p for folder in folders for p in sorted((SCRIPTS / folder).iterdir())
-               if p.suffix in (".py", ".sh")]
+    scripts = [
+        p
+        for folder in folders
+        for p in sorted((SCRIPTS / folder).iterdir())
+        if p.suffix in (".py", ".sh")
+    ]
     missing = [_rel(p) for p in scripts if f"`{p.name}`" not in text]
     assert not missing, f"not listed in scripts/{readme}: {missing}"

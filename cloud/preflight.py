@@ -20,9 +20,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]  # the repository (this file is in cloud/)
-DATA_FILES = ["data/roi3d/hippo_s32.npy", "data/roi3d/hippo_s32.json",
-              "data/dementia/mni-dataset.csv",
-              "campaign_full50_pretrained_balanced/train_sessions_eval_primary_balanced.csv"]
+DATA_FILES = [
+    "data/roi3d/hippo_s32.npy",
+    "data/roi3d/hippo_s32.json",
+    "data/dementia/mni-dataset.csv",
+    "campaign_full50_pretrained_balanced/train_sessions_eval_primary_balanced.csv",
+]
 
 
 def version_tuple(text: str) -> tuple[int, ...]:
@@ -54,16 +57,22 @@ def main(argv: list[str] | None = None) -> int:
     except ImportError as exc:
         check("torch", False, str(exc))
         return 1
-    check("torch", version_tuple(torch.__version__) >= version_tuple(args.min_torch),
-          torch.__version__)
+    check(
+        "torch",
+        version_tuple(torch.__version__) >= version_tuple(args.min_torch),
+        torch.__version__,
+    )
     cuda_version = torch.version.cuda or "none"
     check("cuda_runtime", cuda_version.startswith("12"), cuda_version)
     check("cuda_available", torch.cuda.is_available(), torch.cuda.is_available())
     if torch.cuda.is_available():
         props = torch.cuda.get_device_properties(0)
         vram = props.total_memory / 2**30
-        check("gpu", True, f"{props.name} (sm_{props.major}{props.minor}, "
-              f"{props.multi_processor_count} SMs)")
+        check(
+            "gpu",
+            True,
+            f"{props.name} (sm_{props.major}{props.minor}, {props.multi_processor_count} SMs)",
+        )
         check("vram_gb", vram >= args.min_vram_gb, round(vram, 1))
         check("bf16_native", props.major >= 8, props.major >= 8)
         check("cudnn", torch.backends.cudnn.is_available(), torch.backends.cudnn.version())
@@ -85,7 +94,8 @@ def main(argv: list[str] | None = None) -> int:
         tflops = 10 * 2 * 4096**3 / (time.perf_counter() - start) / 1e12
         check("bf16_matmul_tflops", tflops > 20, round(tflops, 1), critical=False)
         x = torch.randn(16, 2, 32, 32, 32, device="cuda").contiguous(
-            memory_format=torch.channels_last_3d)
+            memory_format=torch.channels_last_3d
+        )
         conv = torch.nn.Conv3d(2, 64, 3, padding=1).cuda().to(memory_format=torch.channels_last_3d)
         with torch.autocast("cuda", dtype=torch.bfloat16):
             y = conv(x)
@@ -100,23 +110,43 @@ def main(argv: list[str] | None = None) -> int:
             out = fn(torch.randn(64, 64, device=device))
             check("torch_compile", bool(torch.isfinite(out).all()), "inductor ok", critical=False)
         except Exception as exc:
-            check("torch_compile", False, f"{type(exc).__name__}: {str(exc)[:200]} "
-                  "(train.py falls back to eager)", critical=False)
+            check(
+                "torch_compile",
+                False,
+                f"{type(exc).__name__}: {str(exc)[:200]} (train.py falls back to eager)",
+                critical=False,
+            )
     mps = shutil.which("nvidia-cuda-mps-control")
-    check("cuda_mps_control", mps is not None, mps or "missing (run_all falls back to "
-          "all-at-once)", critical=False)
-    for module in ("lightning", "hydra", "omegaconf", "torchio", "sklearn", "scipy",
-                   "matplotlib", "t5_ssl"):
+    check(
+        "cuda_mps_control",
+        mps is not None,
+        mps or "missing (run_all falls back to all-at-once)",
+        critical=False,
+    )
+    for module in (
+        "lightning",
+        "hydra",
+        "omegaconf",
+        "torchio",
+        "sklearn",
+        "scipy",
+        "matplotlib",
+        "t5_ssl",
+    ):
         try:
             mod = importlib.import_module(module)
             check(f"import_{module}", True, getattr(mod, "__version__", "ok"))
         except Exception as exc:
             check(f"import_{module}", False, f"{type(exc).__name__}: {exc}")
     from run_all import effective_cpus
+
     cpus = effective_cpus()
     check("cpus", cpus >= 8, cpus, critical=False)
-    with open("/proc/meminfo", encoding="utf-8") if Path("/proc/meminfo").exists() else \
-            open(os.devnull, encoding="utf-8") as stream:
+    with (
+        open("/proc/meminfo", encoding="utf-8")
+        if Path("/proc/meminfo").exists()
+        else open(os.devnull, encoding="utf-8") as stream
+    ):
         meminfo = {line.split(":")[0]: line.split()[1] for line in stream if ":" in line}
     if "MemAvailable" in meminfo:
         ram = int(meminfo["MemAvailable"]) / 2**20
@@ -125,17 +155,29 @@ def main(argv: list[str] | None = None) -> int:
     check("disk_free_gb", disk.free / 2**30 >= 10, round(disk.free / 2**30, 1))
     for name in DATA_FILES:
         present = (ROOT / name).is_file()
-        check(f"data:{name}", present or not args.require_data,
-              f"{(ROOT / name).stat().st_size / 2**20:.1f} MB" if present else "missing",
-              critical=args.require_data)
-    env = {key: os.environ.get(key) for key in (
-        "PYTORCH_CUDA_ALLOC_CONF", "TORCHINDUCTOR_CACHE_DIR", "TORCHINDUCTOR_FX_GRAPH_CACHE",
-        "OMP_NUM_THREADS", "OASIS3_CSV", "TORCH_HOME")}
+        check(
+            f"data:{name}",
+            present or not args.require_data,
+            f"{(ROOT / name).stat().st_size / 2**20:.1f} MB" if present else "missing",
+            critical=args.require_data,
+        )
+    env = {
+        key: os.environ.get(key)
+        for key in (
+            "PYTORCH_CUDA_ALLOC_CONF",
+            "TORCHINDUCTOR_CACHE_DIR",
+            "TORCHINDUCTOR_FX_GRAPH_CACHE",
+            "OMP_NUM_THREADS",
+            "OASIS3_CSV",
+            "TORCH_HOME",
+        )
+    }
     check("env", True, env)
     report["failures"], report["warnings"] = failures, warnings
     if args.json:
-        Path(args.json).write_text(json.dumps(report, indent=2, default=str) + "\n",
-                                   encoding="utf-8")
+        Path(args.json).write_text(
+            json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8"
+        )
     print(f"preflight: {len(failures)} failures, {len(warnings)} warnings", flush=True)
     return 1 if failures else 0
 
