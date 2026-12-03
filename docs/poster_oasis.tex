@@ -11,6 +11,7 @@
 \usepackage{tikz}
 \usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing,shapes.symbols,fit}
 \usepackage[most]{tcolorbox}
+\usepackage{booktabs}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0pt}
@@ -156,14 +157,16 @@
   \node[anchor=south west,inner sep=0,font=\smallf] at (0,3.35)
     {\textbf{\color{hippo!80!black}pre-entrenamiento SSL sin etiquetas:} 281 sujetos · 454 sesiones};
   \draw[decorate,decoration={brace,amplitude=0.35cm,mirror},line width=2pt,color=trainc] ({101*\s},-0.3) -- ({625*\s-0.07},-0.3);
-  \node[anchor=north,text width=18.2cm,align=center,inner sep=0,font=\smallf] at ({363*\s},-1.0)
-    {\textbf{sonda logística}: validación cruzada 1:1, leída a prevalencia real sumando el pool};
+  \node[anchor=north,text width=19.4cm,align=center,inner sep=0,font=\smallf] at ({348*\s},-1.0)
+    {\textbf{sonda logística}: CV 1:1 de \mbox{\textbf{5 pliegues \texttimes{} 5 repeticiones}},\\
+     leída a prevalencia real con el pool};
   \draw[decorate,decoration={brace,amplitude=0.35cm,mirror},line width=2pt,color=testc] ({625*\s},-0.3) -- ({975*\s-0.07},-0.3);
   \node[anchor=north,text width=12.0cm,align=center,inner sep=0,font=\smallf] at ({800*\s},-1.0)
     {\textbf{test}: 23\,\% AD, se mira una sola vez};
 \end{tikzpicture}
 \note{Test estratificado por edad \texttimes{} volumen hipocampal. Los AD son mayores (75.4\,\textpm\,7.5 vs 67.6\,\textpm\,9.4 años),
-  así que también medimos AUROC en pares de igual edad (\textpm\,3 años). Todo se elige en validación, nunca en test.}
+  así que también medimos AUROC en pares de igual edad (\textpm\,3 años). Pliegues estratificados por clase; la regularización
+  de la sonda se elige con una CV interna de 3 pliegues. Todo se elige en validación, nunca en test.}
 
 \secgap
 \sect{3}{Ingesta: de la RM al cubo de hipocampo}
@@ -177,8 +180,22 @@
 \end{tikzpicture}\par\vspace{0.5cm}
 \includegraphics[width=\linewidth]{cubos.pdf}
 \note{El centro es el centroide de las etiquetas de hipocampo promediado en train: la misma posición para todas las sesiones y
-  cohortes. Caja llena = cubo de \cub{32} (64 mm); punteada = margen de \cub{38}; ámbar = contorno del hipocampo.
-  ADNI y BrainLat pasan además un QC de intensidad (fuera quedan 45 AD de ADNI y 84 sujetos de BrainLat).}
+  cohortes. Caja llena = cubo de \cub{32} (64 mm); punteada = margen de \cub{38}; ámbar = contorno del hipocampo.}
+\par\vspace{0.45cm}
+\begin{minipage}[t]{17.95cm}\raggedright\tinyf
+{\fs{21}{26}\bfseries\color{ink}¿Y si el cerebro viene corrido?}\par\vspace{0.15cm}
+Las T1 llegan registradas a MNI: basta un centro fijo. Con el FreeSurfer propio de 819 sesiones del split, en todas
+el 100\,\% del hipocampo cae dentro del cubo de \cub{32} y su centro queda a 2.4–2.9\,mm del fijo (mediana; máx.\
+4.8\,mm). Los recortes al azar corren el cubo hasta \textpm6\,mm y los giros llegan a \textpm5°: el encoder aprende a
+tolerarlo. 35 sesiones mal registradas (r\,<\,0.85 con el cubo típico) quedaron fuera antes del split.
+\end{minipage}\hfill
+\begin{minipage}[t]{17.95cm}\raggedright\tinyf
+{\fs{21}{26}\bfseries\color{ink}¿Y si la intensidad viene en otra escala?}\par\vspace{0.15cm}
+Cada RM se normaliza sola con sus percentiles 1 y 99 (solo cerebro): si el escáner multiplica o suma una constante,
+la entrada queda idéntica. Lo no lineal (contraste, sesgo de campo) lo cubren los aumentos (intensidad
+\texttimes0.9–1.1, campo de sesgo, desenfoque). ADNI y BrainLat pasan además un QC: la intensidad media del cubo
+debe caer en el rango de OASIS-3 (fuera: 45 AD de ADNI y 84 sujetos de BrainLat, con otra normalización).
+\end{minipage}
 
 \secgap
 \sect{4}{Encoder: ConvNeXt-T 3D}
@@ -220,21 +237,6 @@
 % ----------------------------------------------------------------- columna 2
 \begin{minipage}[t][\colh][s]{\colw}
 \sect{5}{Cuatro métodos SSL con las mismas vistas}
-\begin{tikzpicture}[font=\tinyf]
-  \node[thumb] (i0) at (0,0) {\vista[3.3cm]{vista_entrada}};
-  \node[anchor=north,font=\tinyf\bfseries] at (i0.south) {entrada};
-  \node[thumb] (i1) at (5.4,0) {\vista[3.3cm]{vista_1}};
-  \node[thumb] (i2) at (9.0,0) {\vista[3.3cm]{vista_2}};
-  \node[thumb] (i3) at (12.6,0) {\vista[3.3cm]{vista_3}};
-  \node[anchor=north,font=\tinyf] at (i1.south) {vista 1};
-  \node[anchor=north,font=\tinyf] at (i2.south) {vista 2};
-  \node[anchor=north,font=\tinyf] at (i3.south) {vista 3};
-  \draw[ar] (i0.east) -- (i1.west);
-  \node[anchor=north west,text width=15.6cm,font=\tinyf,inner sep=0] at (15.0,1.75) {%
-    \textbf{Aumentos de la receta geo\_photo} (corte sagital central):\par\vspace{0.2cm}
-    recorte aleatorio de 32–35 vóx. \textbullet{} rotación \textpm5° \textbullet{} intercambio izq./der.
-    \textbullet{} desenfoque \textbullet{} intensidad \texttimes0.9–1.1 \textbullet{} campo de sesgo de RM};
-\end{tikzpicture}\par\vspace{0.45cm}
 % --- tarjetas
 \begin{minipage}[t]{17.95cm}\begin{mcard}{rot}{Rotación \fs{22}{26}\mdseries(pretexto)}
 \centering
@@ -264,7 +266,7 @@
   \draw[ar] (v1) -- (f1); \draw[ar] (f1) -- (g1); \draw[ar] (g1) -- (q1); \draw[ar] (q1.east) -- (L.north west);
   \draw[ar] (v2) -- (f2); \draw[ar] (f2) -- (g2); \draw[ar] (g2.east) -- (L.south west);
 \end{tikzpicture}\par\vspace{0.35cm}
-\raggedright\smallf La red online predice la proyección de una red objetivo (promedio EMA 0.996) vista desde otro recorte.\par\vspace{0.3cm}
+\raggedright\smallf La red online predice la proyección de la red objetivo (EMA 0.996) de otro recorte.\par\vspace{0.3cm}
 {\tinyf\color{muted}batch 16 \textbullet{} lr \(10^{-4}\) \textbullet{} proyector 4096\textrightarrow256}
 \end{mcard}\end{minipage}\par\vspace{0.8cm}
 \begin{minipage}[t]{17.95cm}\begin{mcard}{vicreg}{VICReg}
@@ -297,11 +299,16 @@
   \draw[ar] (v1) -- (f1); \draw[ar] (f1) -- (g1); \draw[ar] (g1.east) -- (L.north west);
   \draw[ar] (v2) -- (f2); \draw[ar] (f2) -- (g2); \draw[ar] (g2.east) -- (L.south west);
 \end{tikzpicture}\par\vspace{0.35cm}
-\raggedright\smallf El alumno imita la asignación del profesor (EMA 0.99) a 256 prototipos. Sin iBOT: una CNN no tiene parches.\par\vspace{0.3cm}
-{\tinyf\color{muted}batch 64 \textbullet{} lr \(2\cdot10^{-4}\) \textbullet{} KoLeo 0.1}
+\raggedright\smallf El alumno imita cómo el profesor (EMA 0.99) reparte cada vista entre 256 prototipos.\par\vspace{0.3cm}
+{\tinyf\color{muted}batch 64 \textbullet{} lr \(2\cdot10^{-4}\) \textbullet{} KoLeo 0.1 \textbullet{} sin iBOT (CNN)}
 \end{mcard}\end{minipage}
-\note{Común a los cuatro: ConvNeXt-T ImageNet, 100 épocas (20 de calentamiento + coseno), 3 semillas (se evalúa su ensamble).
-  Línea punteada = red objetivo/profesor, actualizada como promedio móvil (EMA) del alumno, sin gradiente.}
+\note{Común: ConvNeXt-T ImageNet; vistas \textbf{geo\_photo} (recorte 32–35 vóx., rotación \textpm5°, intercambio izq./der., desenfoque,
+  intensidad \texttimes0.9–1.1, campo de sesgo); 100 épocas (20 de calentamiento); 3 semillas. Punteado = red objetivo/profesor (EMA, sin gradiente).}
+\par\vspace{0.3cm}
+{\smallf\bfseries\color{ink}Curvas de entrenamiento}\quad{\smallf \tikz[baseline=-0.6ex]\draw[ink,line width=2.4pt] (0,0) -- (1.1,0); entrenamiento\quad \tikz[baseline=-0.6ex]\draw[ink,line width=2.4pt,dash pattern=on 4pt off 2.5pt] (0,0) -- (1.1,0); validación\quad media de 3 semillas (banda: su rango)}\par\vspace{0.2cm}
+\includegraphics[width=\linewidth]{curvas.pdf}
+\note{Gris = calentamiento. Validación = la misma pérdida en sujetos no vistos; en 120 de entrenamiento da 0.5–8\,\% menos: sin
+  sobreajuste. Rotación acierta el 99\,\% de los giros desde la época 10; BYOL se desestabiliza al acabar el calentamiento.}
 
 \secgap
 \sect{6}{Resultados en OASIS-3: AD vs HC}
@@ -310,7 +317,7 @@
   y DINOv2) y empatan entre sí; el supervisado llega a 0.872. Ninguno supera a MedicalNet en validación.}
 \note{Encoder congelado + regresión logística, ensamble de 3 semillas. * = IC 95\,\% del bootstrap pareado de la diferencia
   con ImageNet sin SSL sobre 0 (test). F1-macro con el umbral elegido en validación.}
-\par\vspace{0.5cm}
+\par\vspace{0.35cm}
 {\smallf\bfseries\color{ink}¿Dónde mira la sonda?}\ {\smallf oclusión: se tapa cada parche de \cub{8} y se mide cuánto baja P(AD)}\par\vspace{0.3cm}
 \includegraphics[width=\linewidth]{oclusion.pdf}
 \note{Corte coronal del cubo izquierdo por el vóxel de mayor diferencia AD\,\textminus\,HC. Azul = más oscuro en AD (atrofia);
@@ -337,11 +344,11 @@
   cae a 0.715. En ADNI todos rondan 0.82–0.84. La misma sonda separa FTD de HC en BrainLat (AUROC \(\approx\) 0.80).}
 
 \secgap
-\sect{8}{Cómo quedó el espacio latente}
+\sect{8}{Cómo quedó el espacio latente, por cohorte}
 \includegraphics[width=\linewidth]{tsne.pdf}
-\key{Con ImageNet, BrainLat y Lifespan forman islas: \textbf{el centro domina}. Tras BYOL, DINOv2 o supervisado,
-  \textbf{el diagnóstico se ordena como un gradiente AD \textrightarrow{} HC} y los centros se mezclan
-  {\tinyf\color{muted}(t-SNE de los embeddings congelados de 3\,511 sesiones, semilla 1)}.}
+\key{Con ImageNet cada cohorte ocupa su propia región: \textbf{el centro domina}. Con BYOL las cuatro comparten un anillo y
+  \textbf{en cada cohorte se repite el mismo eje}: AD en un extremo, HC jóvenes (Lifespan) en el otro
+  {\tinyf\color{muted}(t-SNE de los embeddings congelados, un punto por sujeto, 2\,183 sujetos; los 6 encoders en la página 2)}.}
 
 \secgap
 \sect{9}{Respuestas a las preguntas de la pauta}
@@ -363,10 +370,174 @@
 \end{minipage}
 
 % ================================================================= pie
+\newcommand{\pie}[1]{%
 \begin{tikzpicture}[remember picture,overlay]
   \node[anchor=south west,font=\tinyf,text=muted,inner sep=0] at ($(current page.south west)+(2,0.75)$)
     {Código: github.com/SalvadorMercadoMaturana/oasis3-ssl-workbench-v2 \quad·\quad
-     Datos: OASIS-3, ADNI, BrainLat y Lifespan (vía el curso) \quad·\quad
-     Sonda congelada; selección solo en validación; test y cohortes externas evaluados una vez.};
+     Datos: OASIS-3, ADNI, BrainLat y Lifespan (vía el curso) \quad·\quad #1};
+  \node[anchor=south east,font=\tinyf\bfseries,text=muted,inner sep=0] at ($(current page.south east)+(-2,0.75)$) {\thepage\,/\,2};
+\end{tikzpicture}}
+\pie{Sonda congelada; selección solo en validación; test y cohortes externas evaluados una vez.}
+
+% ================================================================= PÁGINA 2
+\newcommand{\FTKEY}{\textbf{Afinar no agrega nada}: desde ImageNet los cuatro SSL afinados quedan en 0.856–0.867, empatados
+  con el supervisado (0.872) y con su propia sonda congelada. \textbf{Sin ImageNet}, VICReg y DINOv2 congelados (0.846, 0.842)
+  superan a los pesos aleatorios (0.781) y empatan con el supervisado desde cero (0.839): aprenden sin etiquetas lo que el
+  supervisado aprende con 240. BYOL y Rotación desde cero quedan cerca del control. ImageNet sigue sumando: +0.02 en OASIS-3 y
+  BrainLat lo necesita (0.84–0.85 con ImageNet, 0.80 sin él).}
+\newcommand{\LBKEY}{\textbf{Con pocas etiquetas gana la sonda congelada}: con 12 AD + 12 HC (10\,\%) BYOL congelado da 0.860,
+  lo mismo que con todas, y DINOv2 y VICReg 0.84; el fine-tuning y el supervisado caen a 0.75–0.79 y ImageNet sin SSL a 0.74.
+  Desde 30\,\% todo converge en 0.85–0.86. Sin ImageNet se repite: VICReg congelado mantiene 0.83 con 10\,\%
+  (supervisado desde cero 0.75, pesos aleatorios 0.69).}
+\newcommand{\QCARDS}{%
+\qqb{¿Afinar mejora la sonda?}{FT}{qc}{\bignum{no}}{SSL afinados: 0.856–0.867 en test, empatados con el supervisado (0.872) y con
+  su sonda congelada.}\hfill
+\qqb{¿Y sin ImageNet?}{IN}{qc}{\bignum[dino]{0.85}}{VICReg desde cero + sonda (pesos aleatorios 0.78; supervisado desde cero
+  0.84). ImageNet aún suma, sobre todo en BrainLat.}\hfill
+\qqb{¿Con pocas etiquetas?}{10\,\%}{qc}{\bignum[dino]{0.86}}{BYOL congelado con 12 AD + 12 HC, como con todas. Fine-tuning y
+  supervisado: 0.75–0.79.}}
+\newcommand{\FINALB}{con 10\,\% de las etiquetas la sonda SSL congelada ya da 0.84–0.86 (afinar o supervisado: 0.75–0.79);
+  con todas, afinar no agrega nada. Sin ImageNet, VICReg y DINOv2 igualan al supervisado en OASIS-3.}
+\newpage
+\noindent\begin{tikzpicture}
+  \fill[ink] (0,0) rectangle (118.9,-6.6);
+  \fill[hippo] (0,-6.6) rectangle (118.9,-6.9);
+  \node[anchor=north west,text width=72cm,align=left,text=white,inner sep=0] at (2,-1.0) {%
+    {\fs{24}{28}\bfseries\color{hippo}PÁGINA 2 \,·\, MÁS ALLÁ DE LA SONDA CONGELADA}\par
+    \vspace{0.4cm}{\fs{50}{56}\bfseries Fine-tuning, sin ImageNet, pocas etiquetas\\y cada cohorte por dentro}};
+  \foreach \x/\n/\l in {77/0.86/{AUROC test con solo 10\,\% de las\\etiquetas (BYOL; supervisado 0.77)},
+                        91/0.85/{VICReg sin ImageNet: SSL desde\\cero (supervisado desde cero 0.84)},
+                        105/206/{sesiones sin anatomía (int16\\saturado) detectadas por el QC}}{
+    \node[anchor=north west,inner sep=0,text=hippo,font=\fs{72}{72}\bfseries] (k) at (\x,-1.1) {\n};
+    \node[anchor=north west,inner sep=0,text=white,text width=12.6cm,align=left,font=\fs{22}{27}]
+      at ($(k.south west)+(0.1,-0.4)$) {\l};
+    \draw[white!40!ink,line width=2pt] ({\x-1.2},-0.9) -- ({\x-1.2},-5.7);
+  }
+\end{tikzpicture}\par
+\vspace{1.2cm}
+\newlength{\colhb}\setlength{\colhb}{74.2cm}
+\noindent\hspace{\gutter}%
+% ----------------------------------------------------------------- p2 columna 1
+\begin{minipage}[t][\colhb][s]{\colw}
+\sect{10}{Cada cohorte, del archivo al cubo}
+{\smallf
+\setlength{\tabcolsep}{0.32cm}\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}l r r r c r r l@{}}
+\toprule
+\textbf{cohorte} & \textbf{sesiones} & \textbf{sujetos} & \textbf{edad} & \textbf{FreeSurfer} & \textbf{escala cruda} & \textbf{fuera QC} & \textbf{uso}\\
+\midrule
+\textcolor{lcube}{\textbf{OASIS-3}} & 1\,690 & 975 & 70\,\textpm\,9 & 94\,\% & 292 & 0 & SSL, sonda, test\\
+\textcolor{rcube}{\textbf{ADNI}} & 1\,023 & 494 & 77\,\textpm\,8 & 100\,\% & 282 & 122 & solo evaluación\\
+\textcolor{dino}{\textbf{BrainLat}} & 504 & 420 & 69\,\textpm\,9 & no & 572 & 84 & solo evaluación\\
+\textcolor{rot}{\textbf{Lifespan}} & 294 & 294 & 58\,\textpm\,9 & no & 621 & 0 & latente, edad, centro\\
+\bottomrule
+\end{tabular}\par}
+\note{Escala cruda = mediana (entre sesiones) de la intensidad mediana del cerebro, tal como viene el archivo. Sujetos = una
+  sesión por sujeto tras el QC. FreeSurfer solo dibuja el contorno del hipocampo: el centro del cubo es fijo y no lo usa.}
+\par\vspace{0.6cm}
+\begin{tikzpicture}[chev/.style={signal,signal to=east,signal from=west,fill=soft,minimum height=3.2cm,
+    minimum width=7.45cm,text width=5.4cm,align=center,font=\tinyf,inner xsep=0.15cm}]
+  \node[chev,signal from=nowhere] (a) at (0,0) {\textbf{T1 en MNI 2 mm}\\int16, sin cráneo\\(la entrega el curso)};
+  \node[chev,anchor=west] (b) at ($(a.east)+(-0.25,0)$) {\textbf{p1–p99 propios}\\de su cerebro \textrightarrow{} [0, 1]};
+  \node[chev,anchor=west] (c) at ($(b.east)+(-0.25,0)$) {\textbf{QC}: media del cubo\\en el rango de OASIS-3};
+  \node[chev,anchor=west] (d) at ($(c.east)+(-0.25,0)$) {\textbf{2 cubos \cub{38}}\\misma posición MNI};
+  \node[chev,anchor=west,fill=hippo!35] (e) at ($(d.east)+(-0.25,0)$) {\textbf{2\texttimes\cub{32}}\\der. espejado};
+\end{tikzpicture}\par\vspace{0.5cm}
+\includegraphics[width=\linewidth]{ingesta_cohortes.pdf}
+\note{Un HC típico por cohorte (el de QC más cercano a la mediana de su cohorte, 65–80 años: sin elegir a mano) y una sesión
+  rechazada. Corte coronal por el centro de los cubos. Primera columna con la misma escala de grises para todas: ADNI viene
+  oscura y BrainLat clara; tras normalizar, las cuatro se ven iguales.}
+\par\vspace{0.5cm}
+{\smallf\bfseries\color{ink}Antes y después de normalizar}\ {\smallf cada punto es una sesión}\par\vspace{0.2cm}
+\includegraphics[width=\linewidth]{qc_cohortes.pdf}
+\key{\textbf{206 sesiones no traen anatomía}: el cerebro quedó en 32767, el tope de int16, al guardar el archivo
+  (122 de ADNI, todas AD: 45 sujetos; 84 de BrainLat). Normalizadas quedan blancas y el QC las saca todas.
+  Otras 14 evaluadas tienen saturación parcial y pasan el QC (13 HC de BrainLat, 1 AD de ADNI): sin ellas todos los
+  AUROC suben \(\approx\)0.01 y ninguna conclusión cambia (BrainLat: SSL +0.04 a +0.05 sobre ImageNet, igual).}
+\end{minipage}%
+\hspace{\gutter}%
+% ----------------------------------------------------------------- p2 columna 2
+\begin{minipage}[t][\colhb][s]{\colw}
+\sect{11}{Cuatro formas de usar cada inicio}
+\begin{tikzpicture}[font=\tinyf,
+    st/.style={draw=ink,line width=1.6pt,rounded corners=2mm,fill=white,minimum height=1.8cm,text width=4.6cm,align=center},
+    ss/.style={draw=hippo!80!black,line width=1.6pt,rounded corners=2mm,fill=hippo!25,minimum height=1.8cm,text width=4.4cm,align=center},
+    fz/.style={draw=lcube,line width=1.6pt,rounded corners=2mm,fill=lcube!12,minimum height=1.8cm,text width=8.6cm,align=center},
+    ft/.style={draw=byol,line width=1.6pt,rounded corners=2mm,fill=byol!14,minimum height=1.8cm,text width=8.6cm,align=center},
+    lab/.style={anchor=west,font=\smallf\bfseries,text width=9.2cm}]
+  \foreach \y/\name/\ssl/\kind/\txt in {0/sin SSL/0/fz/{encoder congelado + sonda logística},
+                                       -2.5/SSL/1/fz/{encoder congelado + sonda logística},
+                                       -5.0/SSL + fine-tuning/1/ft/{encoder + cabeza entrenados juntos},
+                                       -7.5/supervisado/0/ft/{encoder + cabeza entrenados juntos}}{
+    \node[lab] at (0,\y) {\name};
+    \node[st] (s) at (12.4,\y) {inicio\\ImageNet \,|\, aleatorio};
+    \ifnum\ssl=1
+      \node[ss] (m) at (18.6,\y) {SSL 100 épocas\\sin etiquetas};
+      \draw[ar] (s) -- (m); \node[\kind,anchor=west] (e) at (21.6,\y) {\txt}; \draw[ar] (m) -- (e);
+    \else
+      \node[\kind,anchor=west] (e) at (21.6,\y) {\txt}; \draw[ar] (s) -- (e);
+    \fi
+  }
 \end{tikzpicture}
+\note{Fine-tuning = la receta del supervisado (lr \(10^{-4}\), cabeza \(10^{-3}\), 100 épocas, mismos aumentos, pesos finales)
+  partiendo del encoder SSL en vez del inicio. ``Aleatorio'' = la misma ConvNeXt-T sin ImageNet: el SSL y el supervisado
+  desde cero usan exactamente los mismos hiperparámetros. 3 semillas por fila.}
+\par\vspace{0.5cm}
+\includegraphics[width=\linewidth]{finetune.pdf}
+\key{\FTKEY}
+\note{Ensamble de 3 semillas. * = IC 95\,\% del bootstrap pareado sobre 0 (test): la sonda SSL contra el sin SSL de su inicio,
+  el fine-tuning contra el supervisado de su inicio.}
+
+\secgap
+\sect{12}{¿Cuántas etiquetas hacen falta?}
+\includegraphics[width=\linewidth]{etiquetas.pdf}
+\key{\LBKEY}
+\note{10\,\% = 12 AD + 12 HC de los 240 etiquetados; el test (80 AD + 270 HC) no cambia. Punto = media de los sorteos
+  (sondas: 10 sorteos \texttimes{} 3 semillas; fine-tuning: 3, uno por semilla, con los sujetos de los 3 primeros sorteos de
+  las sondas); barra = rango intercuartil. Cada fracción entrena un solo modelo (al menos 300 pasos), sin la CV ni la
+  calibración de la sección 11.}
+\end{minipage}%
+\hspace{\gutter}%
+% ----------------------------------------------------------------- p2 columna 3
+\begin{minipage}[t][\colhb][s]{\colw}
+\sect{13}{Espacio latente, cohorte por cohorte}
+\includegraphics[width=\linewidth]{tsne_cohortes.pdf}
+\key{\textbf{ImageNet agrupa por centro}: BrainLat y Lifespan forman islas aparte. \textbf{Tras SSL o supervisado las cuatro
+  cohortes comparten el mapa} y en cada una se repite el mismo eje: AD en un extremo, los HC jóvenes de Lifespan en el otro.
+  Rotación es la excepción: mezcla menos y su AUROC es el más bajo.}
+\note{Un t-SNE por encoder (semilla 1) con todos los sujetos; cada fila resalta una cohorte (gris = las demás). Número =
+  AUROC AD vs HC de esa cohorte (ensamble de 3 semillas; ADNI y BrainLat con la sonda de OASIS-3, sin re-entrenar).}
+
+\secgap
+\sect{14}{Fuera de OASIS-3, por inicio}
+{\smallf
+\setlength{\tabcolsep}{0.3cm}\renewcommand{\arraystretch}{1.25}
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}} ccc ccc@{}}
+\toprule
+ & \multicolumn{3}{c}{\textbf{inicio ImageNet}} & \multicolumn{3}{c}{\textbf{inicio aleatorio}}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+\textbf{forma de uso} & \textcolor{lcube}{\textbf{OASIS-3}} & \textcolor{rcube}{\textbf{ADNI}} & \textcolor{dino}{\textbf{BrainLat}}
+  & \textcolor{lcube}{\textbf{OASIS-3}} & \textcolor{rcube}{\textbf{ADNI}} & \textcolor{dino}{\textbf{BrainLat}}\\
+\midrule
+sin SSL + sonda   & 0.83 & 0.82 & 0.79 & 0.78 & 0.72 & 0.51\\
+SSL + sonda       & 0.85–0.87 & 0.82–0.84 & 0.80–0.85 & 0.81–0.85 & 0.74–0.82 & \textbf{0.59–0.80}\\
+SSL + fine-tuning & 0.86–0.87 & 0.84–0.85 & 0.83–0.84 & 0.84–0.86 & 0.80–0.83 & 0.79–0.82\\
+supervisado       & 0.87 & 0.84 & 0.84 & 0.84 & 0.80 & 0.78\\
+\bottomrule
+\end{tabular*}\par}
+\key{\textbf{Sin ImageNet el SSL rinde en casa pero viaja peor}: en BrainLat la sonda de BYOL y Rotación desde cero cae a
+  0.59–0.69 (VICReg y DINOv2: 0.80); con ImageNet todo generaliza (0.79–0.85) y afinar recupera BrainLat también sin él
+  {\tinyf\color{muted}(AUROC AD vs HC, ensamble de 3 semillas, rango = los 4 SSL; ADNI y BrainLat sin re-entrenar)}.}
+
+\secgap
+\sect{15}{Lo que agrega esta página}
+\newcommand{\qqb}[5]{\begin{minipage}[t]{11.83cm}\begin{qcard}{#1}{#2}{#3}#4\par\vspace{0.15cm}\tinyf #5\end{qcard}\end{minipage}}
+\QCARDS
+\secgap
+\begin{tcolorbox}[enhanced,frame hidden,boxrule=0pt,colback=ink,arc=3mm,left=1cm,right=1cm,top=0.7cm,bottom=0.7cm,
+    borderline west={8mm}{0pt}{hippo},halign=flush left]
+{\fs{25}{32}\color{white}{\bfseries\color{hippo}En una frase:} \FINALB\par}
+\end{tcolorbox}
+\end{minipage}
+\pie{Fine-tuning y sondas con pocas etiquetas: mismos sujetos por sorteo; test evaluado una vez.}
 \end{document}

@@ -62,6 +62,7 @@ tuning_*/
 tuning_*.log
 reports/
 docs/*.pdf
+docs/*.aux
 docs/figures_*/
 /*.png
 *.npy

@@ -225,6 +225,31 @@ def held_out(y: np.ndarray, s: np.ndarray, t: float, age: np.ndarray | None = No
     return out
 
 
+# ---------------------------------------------------------------- label budgets
+LABEL_FRACTIONS = (0.1, 0.2, 0.3, 0.5, 1.0)
+
+
+def label_subset(subjects: list[str], y: np.ndarray, fraction: float, draw: int) -> list[str]:
+    """Return the labeled subjects kept when only ``fraction`` of the labels exist (sorted).
+
+    ``round(fraction * n_c)`` subjects of each class ``c`` (at least 2), drawn without
+    replacement by ``default_rng(1000 * round(100 * fraction) + draw)`` from that class's
+    subjects in sorted order, so the GPU fine-tuning (scripts/3_train/train_supervised.py
+    ``--label-fractions``) and the CPU frozen probes read the very same subjects whatever
+    order their inputs come in. ``fraction >= 1`` keeps everyone.
+    """
+    y = np.asarray(y).astype(int)
+    if fraction >= 1:
+        return sorted(subjects)
+    rng = np.random.default_rng(1000 * round(100 * fraction) + draw)
+    kept: list[str] = []
+    for c in (0, 1):
+        pool = sorted(s for s, v in zip(subjects, y, strict=True) if v == c)
+        n = max(2, round(fraction * len(pool)))
+        kept += [pool[i] for i in rng.choice(len(pool), n, replace=False)]
+    return sorted(kept)
+
+
 # ---------------------------------------------------------------- folds and OOF metrics
 def fold_plan(
     y_lab: np.ndarray, y_pool: np.ndarray, repeats: int = REPEATS, folds: int = FOLDS

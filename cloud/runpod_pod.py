@@ -13,6 +13,12 @@ walks a preference list — RTX 4090 community, RTX 4090 secure, then other
 most vCPUs first (CPU augmentation feeds three concurrent trainings). The pod
 state (id, price, timestamps) is kept in ``cloud/state/pod.json`` (gitignored)
 so ``cost`` can report the real spend.
+
+A second pod at the same time gets its own state file, given before the command:
+``--state pod2 create --gpu "NVIDIA RTX PRO 4000 Blackwell" --cloud SECURE`` (one GPU
+type instead of the preference list; ``--gpu-count`` for more GPUs and so more vCPUs:
+the queue is bound by the CPU augmentation, not the GPU), then ``--state pod2 wait``,
+``--state pod2 terminate`` and so on.
 """
 
 from __future__ import annotations
@@ -50,7 +56,7 @@ PREFERENCE = [
     ("NVIDIA A40", "COMMUNITY"),
     ("NVIDIA A40", "SECURE"),
 ]
-VCPU_STEPS = (32, 24, 16, 12, 8)
+VCPU_STEPS = (64, 48, 32, 24, 16, 12, 8)
 
 
 def api_key() -> str:
@@ -137,15 +143,19 @@ def create(args: argparse.Namespace) -> None:
         for g, c in PREFERENCE
         if not args.only or any(o.lower() in g.lower() for o in args.only.split(","))
     ]
+    if args.gpu:
+        preference = [(args.gpu, args.cloud)]
     for gpu, cloud in preference:
         price = (table.get(gpu) or {}).get(cloud)
+        if price:
+            price *= args.gpu_count
         if not price or price > args.max_price:
             tried.append(f"{gpu}/{cloud}: price {price} > {args.max_price} or unlisted")
             continue
         for vcpu in VCPU_STEPS:
             payload = {
                 "cloudType": cloud,
-                "gpuCount": 1,
+                "gpuCount": args.gpu_count,
                 "gpuTypeId": gpu,
                 "name": args.name,
                 "imageName": args.image,
@@ -191,6 +201,7 @@ def create(args: argparse.Namespace) -> None:
                 {
                     "id": pod["id"],
                     "gpu": gpu,
+                    "gpu_count": args.gpu_count,
                     "cloud": cloud,
                     "min_vcpu": vcpu,
                     "cost_per_hr": float(pod["costPerHr"]),
@@ -286,9 +297,15 @@ def cost(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument(
+        "--state", default="pod", help="state file name in cloud/state/ (pod2 for a second pod)"
+    )
     sub = parser.add_subparsers(dest="command", required=True)
     c = sub.add_parser("create")
-    c.add_argument("--max-price", type=float, default=0.8)
+    c.add_argument("--max-price", type=float, default=0.8, help="USD/h for all the GPUs")
+    c.add_argument("--gpu", default=None, help="one GPU type id instead of the preference list")
+    c.add_argument("--cloud", default="SECURE", choices=("SECURE", "COMMUNITY"))
+    c.add_argument("--gpu-count", type=int, default=1)
     c.add_argument("--pubkey", default="~/.ssh/runpod_ed25519.pub")
     c.add_argument("--name", default="oasis3-ssl-4090")
     c.add_argument("--image", default=IMAGE)
@@ -309,6 +326,8 @@ def main() -> None:
     sub.add_parser("cost")
     sub.add_parser("terminate")
     args = parser.parse_args()
+    global STATE
+    STATE = ROOT / "cloud" / "state" / f"{Path(args.state).stem}.json"
     if args.command == "create":
         create(args)
     elif args.command == "wait":

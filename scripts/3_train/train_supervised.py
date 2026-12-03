@@ -35,6 +35,19 @@ where the train loss was still ~ln 2 in 14 of 15 runs (an undertrained baseline)
 (reeval_deploy.load_encoder reads it) plus its linear ``head`` and the Platt
 ``calibration`` of its logits, so the model can score other cohorts end to end.
 
+``--init-encoder RUN/encoder.pt`` (2026-12-03) starts the encoder from an exported SSL
+encoder instead of the backbone's own start: **fine-tuning** of that SSL model with exactly
+the supervised recipe (same head, schedule, augmentation, selection and calibration).
+``--set model.backbone.pretrained=false`` starts from random weights (no ImageNet).
+
+``--label-fractions 0.1 0.2 ...`` (2026-12-03) is the label-budget experiment instead of the
+run above: for every fraction, a model is trained on that fraction of the labeled train+val
+AD/HC subjects (``protocol_v2.label_subset``, draw ``--label-draw``, the same subjects the
+frozen probes of scripts/4_evaluate/label_budget_probes.py read) for the full schedule
+(``--select last``, no validation, at least ``--min-steps`` optimizer steps so 24 subjects
+still train) and scored on the test (AUROC, AUPR, age-conditional AUROC; no CV, no
+calibration). Output ``<model>_budget...`` with one entry per fraction.
+
 ``<out-root>/<tag>/<model>_supervised[__<recipe>]__roi<roi>_s<seed>/result.json``
 has the ``subjects``/``labels``/``cv``/``test`` fields of the train.py probe
 results, so the plotting and bootstrap code reads both alike.
@@ -104,6 +117,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="save the main model's encoder.pt (+ head and calibration)",
     )
+    parser.add_argument(
+        "--init-encoder",
+        type=Path,
+        default=None,
+        help="exported encoder.pt (train.py --export-encoder) to fine-tune from",
+    )
+    parser.add_argument(
+        "--init-wait", type=float, default=0.0, help="seconds to wait for --init-encoder"
+    )
+    parser.add_argument(
+        "--label-fractions",
+        type=float,
+        nargs="+",
+        default=None,
+        help="label-budget runs: fractions of the labeled train+val subjects (test only)",
+    )
+    parser.add_argument("--label-draw", type=int, default=None, help="subset draw (default seed)")
+    parser.add_argument(
+        "--min-steps", type=int, default=0, help="lengthen the schedule to this many steps"
+    )
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-4, help="encoder learning rate")
     parser.add_argument("--head-lr", type=float, default=1e-3)
@@ -172,6 +205,49 @@ def export_model(model: Any, overrides: list[str], calibration: dict, path: Path
     )
 
 
+def load_init_encoder(path: Path, wait: float = 0.0) -> tuple[dict, dict]:
+    """Return the encoder weights of an exported ``encoder.pt`` (fp32) and their origin.
+
+    ``path`` is the file or a run directory holding exactly one ``*/encoder.pt`` (or
+    ``encoder.pt``); ``wait`` seconds are allowed for it to appear (a queued SSL run still
+    training), and its size must stay put for 10 s (a writer finishing).
+    """
+    import hashlib
+
+    import torch
+
+    def find() -> Path | None:
+        if path.suffix == ".pt":
+            return path if path.is_file() else None
+        found = sorted(path.glob("encoder.pt")) + sorted(path.glob("*/encoder.pt"))
+        if len(found) > 1:
+            raise ValueError(f"{path}: {len(found)} encoder.pt files")
+        return found[0] if found else None
+
+    deadline = time.time() + wait
+    while (found := find()) is None:
+        if time.time() > deadline:
+            raise FileNotFoundError(path)
+        time.sleep(30)
+    size = -1
+    while size != found.stat().st_size:
+        size = found.stat().st_size
+        time.sleep(10)
+    path = found
+    saved = torch.load(path, map_location="cpu", weights_only=False)
+    state = {k: v.float() if v.is_floating_point() else v for k, v in saved["state"].items()}
+    bad = [k for k, v in state.items() if v.is_floating_point() and not torch.isfinite(v).all()]
+    if bad:
+        raise ValueError(f"{path}: non-finite tensors {bad[:3]}")
+    info = {
+        "path": path.as_posix(),
+        "role": saved.get("role"),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest()[:16],
+        "backbone": [o for o in saved.get("overrides", []) if o.startswith("model.backbone.")],
+    }
+    return state, info
+
+
 class Trainer:
     """End-to-end training and subject-level scoring of encoder + linear head."""
 
@@ -187,6 +263,9 @@ class Trainer:
         self.clean = ROIEval3D(int(cfg.data.roi_size))
         gpu = cfg.augmentation.get("gpu_elastic")
         self.gpu_elastic = dict(OmegaConf.to_container(gpu, resolve=True)) if gpu else None
+        self.init_state, self.init_info = None, None
+        if args.init_encoder is not None:
+            self.init_state, self.init_info = load_init_encoder(args.init_encoder, args.init_wait)
 
     def label(self, subject: str) -> int:
         return int(self.dm.subject_labels[subject] == "AD")
@@ -199,6 +278,8 @@ class Trainer:
 
         torch.manual_seed(seed)
         encoder = build_backbone(self.cfg)
+        if self.init_state is not None:  # fine-tuning: every encoder tensor from the SSL export
+            encoder.load_state_dict(self.init_state, strict=True)
         return nn.ModuleDict({"encoder": encoder, "head": nn.Linear(encoder.out_dim, 1)}).to(
             self.device
         )
@@ -268,7 +349,7 @@ class Trainer:
         )
         loader = DataLoader(
             dataset,
-            batch_size=args.batch_size,
+            batch_size=min(args.batch_size, len(dataset)),
             shuffle=True,
             drop_last=True,
             num_workers=args.workers,
@@ -288,7 +369,12 @@ class Trainer:
             ],
             weight_decay=args.weight_decay,
         )
-        total, warmup = args.epochs * len(loader), args.warmup_epochs * len(loader)
+        # ``--min-steps`` lengthens the schedule of small label budgets (24 subjects = one
+        # batch per epoch); the warm-up keeps its share of the schedule. Without it (every
+        # run before 2026-12-03) epochs = args.epochs and warmup = warmup_epochs epochs.
+        epochs = max(args.epochs, math.ceil(args.min_steps / len(loader)))
+        total = epochs * len(loader)
+        warmup = round(args.warmup_epochs * total / args.epochs)
         scheduler = torch.optim.lr_scheduler.LambdaLR(
             optimizer,
             lambda step: (
@@ -298,7 +384,7 @@ class Trainer:
             ),
         )
         history, best = [], {"auc": -1.0, "epoch": 0, "state": None}
-        for epoch in range(1, (stop_epoch or args.epochs) + 1):
+        for epoch in range(1, (stop_epoch or epochs) + 1):
             model.train()
             losses = []
             for batch in loader:
@@ -358,6 +444,7 @@ class Trainer:
             "history": history,
             "best_epoch": kept,
             "best_val_auc": best["auc"],
+            "steps": total,
         }
 
 
@@ -414,6 +501,9 @@ def run(args: argparse.Namespace) -> int:
         fn = lambda z: sigmoid(a * (np.asarray(z, dtype=np.float64) - mu) / sd + b)  # noqa: E731
         fn.params = {"mu": mu, "sd": sd, "a": a, "b": b}  # p = sigmoid(a (logit - mu) / sd + b)
         return fn
+
+    if args.label_fractions:
+        return run_label_budgets(args, cfg, overrides, trainer, records, started)
 
     # 1. Train split, best val-AUROC epoch, scored on test.
     main = trainer.fit(records("train"), args.seed, val_records=records("val"))
@@ -585,6 +675,7 @@ def run(args: argparse.Namespace) -> int:
         "aug_recipe": args.aug_recipe,
         "roi": args.roi,
         "backbone": args.backbone or recipes.DEFAULT_BACKBONE[args.model],
+        "init_encoder": trainer.init_info,
         "overrides": overrides,
         "hyperparameters": {
             k: getattr(args, k)
@@ -621,6 +712,88 @@ def run(args: argparse.Namespace) -> int:
         f"test_auc={doc['test_auc']:.3f}",
         flush=True,
     )
+    return 0
+
+
+def run_label_budgets(
+    args: argparse.Namespace,
+    cfg: Any,
+    overrides: list[str],
+    trainer: Trainer,
+    records: Any,
+    started: float,
+) -> int:
+    """One model per label fraction of the labeled train+val subjects, scored on the test."""
+    import numpy as np
+
+    from t5_ssl.evaluation import protocol_v2 as pp
+
+    draw = args.seed if args.label_draw is None else args.label_draw
+    pool = records("train", "val")
+    subjects = sorted({r["subject"] for r in pool})
+    y = np.array([trainer.label(s) for s in subjects])
+    test_records = records("test")
+    ages = pp.session_ages(Path(cfg.data.manifest_path))
+    budgets = []
+    for fraction in args.label_fractions:
+        kept = pp.label_subset(subjects, y, fraction, draw)
+        kept_set = set(kept)
+        fitted = trainer.fit([r for r in pool if r["subject"] in kept_set], args.seed)
+        names, logit, y_test = trainer.predict(fitted["model"], test_records)
+        age = np.array([ages.get(s, np.nan) for s in names])
+        n_ad = int(sum(trainer.label(s) for s in kept))
+        budgets.append(
+            {
+                "fraction": fraction,
+                "draw": draw,
+                "n_ad": n_ad,
+                "n_hc": len(kept) - n_ad,
+                "subjects": kept,
+                "epochs": fitted["best_epoch"],
+                "steps": fitted["steps"],
+                "train_loss": [round(h["train_loss"], 5) for h in fitted["history"]],
+                "test_auc": pp.auc(y_test, logit),
+                "test_aupr": pp.aupr(y_test, logit),
+                "test_auc_age": pp.auc_age(y_test, logit, age),
+                "test_subjects": names,
+                "test_y": y_test.tolist(),
+                "test_logit": logit.tolist(),
+            }
+        )
+        b = budgets[-1]
+        print(
+            f"[budget] {fraction:g}: {b['n_ad']} AD + {b['n_hc']} HC, {b['steps']} steps, "
+            f"loss {b['train_loss'][-1]:.3f}, test AUROC {b['test_auc']:.3f} "
+            f"({(time.time() - started) / 60:.1f} min)",
+            flush=True,
+        )
+        del fitted
+    name = (
+        f"{args.model}_budget"
+        + (f"__{args.aug_recipe}" if args.aug_recipe else "")
+        + (f"__bb{args.backbone}" if args.backbone else "")
+        + f"__roi{args.roi}_s{args.seed}"
+    )
+    exp_dir = Path(args.out_root) / args.tag / name
+    exp_dir.mkdir(parents=True, exist_ok=True)
+    doc = {
+        "model": args.model,
+        "variant": "label_budget",
+        "seed": args.seed,
+        "draw": draw,
+        "init_encoder": trainer.init_info,
+        "overrides": overrides,
+        "hyperparameters": {
+            k: getattr(args, k)
+            for k in ("batch_size", "lr", "head_lr", "weight_decay", "warmup_epochs", "epochs")
+        }
+        | {"min_steps": args.min_steps},
+        "budgets": budgets,
+        "minutes": (time.time() - started) / 60,
+        "experiment_dir": exp_dir.as_posix(),
+    }
+    (exp_dir / "result.json").write_text(json.dumps(doc) + "\n", encoding="utf-8")
+    print(f"[done] {exp_dir.as_posix()} in {doc['minutes']:.1f} min", flush=True)
     return 0
 
 
